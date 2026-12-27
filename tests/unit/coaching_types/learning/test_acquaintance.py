@@ -8,11 +8,11 @@ import pytest
 from src.domain.coaching.records import ProgrammeRoot
 from src.domain.coaching.run_kind import RunKind
 from src.domain.coaching.summary import PROGRESS_MAX, render_summary
-from src.domain.coaching_types.learning.call_course import call_course
+from src.domain.coaching_types.learning.call_course import INTAKE_TASKS, call_course
 from src.services.coaching.programme_reader import ProgrammeReader
 from tests.support.coaching_store_kit import SLUG, USER
 from tests.unit.coaching.write_world import DAY, MORNING, item
-from tests.unit.coaching_types.learning.lesson_world import PLACED
+from tests.unit.coaching_types.learning.lesson_world import PLACED, LessonWorld
 from tests.unit.coaching_types.learning.test_learning_first_evening import SKILLS, Course, _sample, course  # noqa: F401
 
 WEEK = (item("set", attribute="rhythm", fields={"text": "two short evenings"}),
@@ -132,9 +132,12 @@ async def test_a_situation_they_would_rather_not_name_is_told_and_no_calls_task(
     assert not any("(`situations`)" in ln for ln in await _progress(course))
     summary = await _shown(course)
     assert unsaid not in render_summary(summary, RunKind.CHAT).text
-    assert unsaid not in call_course(summary.facts, True, None, (), ()).task.text
+    assert not [n for n in range(len(INTAKE_TASKS))
+                if unsaid in call_course(summary.facts, True, None, (), (), intake_calls=n).task.text]
     await course.write(_tell("situations"))
-    assert TOLD["situations"]["text"] in call_course((await _shown(course)).facts, True, None, (), ()).task.text
+    told = (await _shown(course)).facts
+    assert [n for n in range(len(INTAKE_TASKS)) if TOLD["situations"]["text"] in call_course(
+        told, True, None, (), (), intake_calls=n).task.text] == [1]                 # the second call plays it, no other
 
 
 async def test_what_ended_is_asked_anew_and_what_stands_is_not(course):  # noqa: F811
@@ -161,9 +164,20 @@ async def test_a_belief_whose_sample_is_in_says_so_and_the_call_stands_open_unti
     assert "- learning:sample:writing: done (1 of 1)" in placed and "- learning:level:speaking: not shown" in placed
 
 
-async def test_a_trial_lesson_held_is_called_that_and_not_the_end_of_the_intake(course):  # noqa: F811
-    text = "\n".join(await _progress(course))
-    assert "exit: a trial lesson is held: " in text and "intake_complete" not in text
+async def test_a_meeting_held_to_its_end_is_not_the_end_of_the_intake(kit_db):
+    world = await LessonWorld(kit_db).begin((), bound_for="intake")
+    turn = await world.turn()
+    await world.wrote(turn.lesson("open", evidence=[
+        {"kind": "sample", "fields": {"skill": "writing", "help": "alone"}}]))
+    await world.wrote(turn.lesson("close", line_ran="yes"))
+    [held] = world.lessons()
+    assert (held["line"], held["status"], held["outcome"]) == ("trial", "closed", "done")
+    turn = await world.turn()
+    untold, beliefs = [ln for ln in turn.note.split("\n") if ln.startswith("- exit: ")]          # no third one for the meeting
+    assert beliefs == "- exit: every placed belief has a value or not_shown: no" and "only they can say" in untold
+    assert "trial lesson" not in turn.note and "intake_complete" not in turn.note
+    ended = await turn.coaching("intake", _bind("goals"))
+    assert ended.failed and "intake does not conclude yet" in ended.result_str
 
 
 async def test_that_one_meeting_was_held_says_nothing_of_the_intakes_end(course):  # noqa: F811

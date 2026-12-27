@@ -322,7 +322,9 @@ def test_a_name_in_two_namespaces_has_one_meaning():
 def test_the_milestones_and_what_each_checks():
     assert {m.id: m.checks for m in LEARNING.steps.milestones} == {
         steps.NEXT_LEVEL: "programme_plan", steps.RE_AIM: "unit_plan"}
-    assert LEARNING.steps.milestones_off == () and LEARNING.steps.intake_complete == "intake_complete"
+    assert LEARNING.steps.milestones_off == ()
+    # One meeting of several held is a fact the course still keeps, and no exit of the intake.
+    assert LEARNING.steps.intake_complete is None and steps.INTAKE_COMPLETE in {f.name for f in V.type_facts}
 
 
 def test_its_runs_are_a_room_of_their_own_from_the_declaration_to_the_run():

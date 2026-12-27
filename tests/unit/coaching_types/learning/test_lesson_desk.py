@@ -191,11 +191,11 @@ async def test_the_units_last_line_leaves_none_and_a_named_line_is_taken_next(wo
     assert not (await turn.lesson("open", line="u1:l1")).failed             # one to go over again is named
 
 
-async def test_the_trial_lesson_is_the_intakes(kit_db):
+async def test_a_meeting_without_a_line_is_the_intakes(kit_db):
     world = await LessonWorld(kit_db).begin(lines=(), bound_for="intake")
     turn = await world.turn()
     opened = await turn.lesson("open", evidence=[{"kind": "sample", "fields": {"skill": "writing", "help": "alone"}}])
-    assert "The trial lesson is open." in opened.result_str
+    assert "The meeting of the intake is open." in opened.result_str
     await world.wrote(turn.lesson("close", line_ran="yes"))
     [lesson] = world.lessons()
     assert (lesson["line"], lesson["origin"], outcome(lesson)) == ("trial", "intake", "done")

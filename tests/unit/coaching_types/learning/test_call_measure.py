@@ -14,7 +14,7 @@ from src.domain.call_text_file import CallTextEntry
 from src.domain.call_text_markdown import render_call_text_file
 from src.domain.coaching.api import SittingLine
 from src.domain.coaching_types.learning import call_desk_texts as call_texts
-from src.domain.coaching_types.learning.call_course import INTAKE_TASK, UNIT_TASK, WAITING_TALK, call_course
+from src.domain.coaching_types.learning.call_course import INTAKE_TASK, INTAKE_TASKS, UNIT_TASK, WAITING_TALK, call_course
 from src.domain.coaching_types.learning.call_measure import HEARD_ALONE, MEASURE_FRAMING, Measure, review_of_measure
 from src.domain.coaching_types.learning.lesson_sheet import OpenedSheet
 from src.domain.coaching_types.learning.kept_call import TASK_FIELD, TASK_MAX, CallTask, task_of, with_task
@@ -63,13 +63,17 @@ def test_every_call_of_the_intake_is_a_first_sample_whatever_the_day_held():
     assert after.text.startswith(WAITING_TALK) and after.line is None and after.measure is None
 
 
-def test_the_intakes_task_names_the_soonest_situation_still_ahead():
+def test_the_second_task_of_the_intake_names_the_soonest_situation_still_ahead():
     held = facts(INTAKE, value("s1", "situations", {"text": "Toy situation undated"}, key="s1"),
                  value("s2", "situations", {"text": "Toy  situation near", "date": "2027-04-01"}, key="s2"),
                  value("s3", "situations", {"text": "Toy situation past", "date": "2027-03-01", "outcome": "done"}, key="s3"),
                  value("s4", "situations", {"text": "Toy situation dropped", "date": "2027-03-02"}, key="s4", status="ended"))
-    task = call_course(held, True, None, (), ()).task
-    assert task.text == f"{INTAKE_TASK} The situation: Toy situation near" and len(task.text) <= TASK_MAX
+    assert call_course(held, True, None, (), ()).task.text == INTAKE_TASK                       # the first one has none
+    task = call_course(held, True, None, (), (), intake_calls=1).task
+    before, after = INTAKE_TASKS[1].split("{refused}")
+    assert task.text == (
+        f"{before}2. They hold to what they need when it is refused. You are the other side of this situation of theirs, "
+        f"and you object once, with a reason: Toy situation near{after}") and len(task.text) <= TASK_MAX
 
 
 @pytest.mark.parametrize("spent, text", [
