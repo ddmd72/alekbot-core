@@ -3,6 +3,7 @@
 **Date:** 2026-12-27
 **Status:** Built
 Human docs: docs/05_building_blocks/voice_companion/README.md
+User guide: chats
 Technical map: docs/10_rfcs/VOICE_CALL_LIVE_TEXT_RFC.md §4.13,
 docs/05_building_blocks/coaching_learning/ENGINEERING.md ("How a call of a course goes")
 **Scope:** the call page, the control channel's `text_view`, the relay's notes and marks, the lesson block and the review

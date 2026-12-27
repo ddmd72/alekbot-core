@@ -262,6 +262,9 @@ _CHATS_CALLS = GuideSubsection(id="calls", title="Les appels avec Lelik", blocks
         "touche ; la leçon compte une fois que le bot l'a lu. Un seul bouton, « Tuteur », sert pour toutes les "
         "langues. Si tu as deux cours ou plus, il demande d'abord quelle leçon ; touche celle que tu veux, puis encore "
         "une fois, et l'appel commence.",
+        "**Le texte de l'appel** : dans le navigateur, l'interprète et le tuteur affichent les mots à l'écran. « Masquer le "
+        "texte » les retire et « Afficher le texte » les ramène, avec tout ce qui s'est dit entre-temps. Pendant une leçon, "
+        "cela te permet de comprendre d'abord à l'oreille.",
         "Pendant l'appel, Lelik vérifie lui-même ta mémoire et des faits rapides sur internet. Une course (« rappelle-"
         "moi… », « envoie-moi les liens »), il la confie au bot et continue de parler ; le bot donne le résultat "
         "dans le chat.",

@@ -291,6 +291,9 @@ _CHATS_CALLS = GuideSubsection(id="calls", title="Calls with Lelik", blocks=(
         "that evening or when it suits you. When you hang up, send the call to the course with one press; the lesson "
         "counts once the bot has read it. One button, “Tutor”, is for every language. If you have two courses or more, "
         "it first asks which lesson; tap the one you want, then tap it again, and the call starts.",
+        "**The text of the call**: in the browser, the interpreter and the tutor show the words on the screen. “Hide the "
+        "text” puts them away and “Show the text” brings them back, with all that was said meanwhile. In a lesson this lets "
+        "you understand by ear first.",
         "During the call Lelik checks your memory and quick facts on the web himself. An errand (“remind me…”, "
         "“send me the links”) he hands to the bot and goes on talking; the bot reports the result in chat.",
         "When you hang up, a short note lands in chat if you told Lelik something worth remembering: about your "
