@@ -262,17 +262,22 @@ def records_outcome(outcomes: Sequence[Tuple[bool, str]]) -> str:
 def tutor_binding_line(bound: bool, *known: str) -> str:
     """The summary's line of a course: whether the voice tutor's calls reach it, and what is known beside that
     (`strands.voice_tutor`)."""
-    return "; ".join([f"Lelik, the voice tutor: {'bound' if bound else 'not bound'} to this project", *known])
+    where = "bound to this project" if bound else ("not bound to this project; a call still comes here when this is their "
+                                                   "only open course or they pick it on the call screen")
+    return "; ".join([f"Lelik, the voice tutor: {where}", *known])
 
 
 def tutor_bound(slug: str, previous: Optional[str]) -> str:
-    """The binding done, naming the project that lost it when there was one."""
+    """The binding done, naming the project it moved from when there was one. A call names its course when several are
+    open (NATIVE_CALL_APP_RFC §5.8), so an open course that is no longer bound keeps its calls."""
     if previous is None:
         return f"Tool note: the voice tutor's calls are now bound to this project ({slug})."
     if previous == slug:
         return f"Tool note: the voice tutor's calls were already bound to this project ({slug}); nothing changed."
-    return (f"Tool note: the voice tutor's calls are now bound to this project ({slug}); the project {previous} lost "
-            "them, so its learner calls no longer reach it.")
+    return (f"Tool note: the voice tutor's calls are now bound to this project ({slug}); before, they were bound to "
+            f"{previous}. An open course loses no calls by this: with several courses open the learner picks the course on "
+            "the call screen, and the call goes to the one picked. Nothing has to be bound again to call for another "
+            "course.")
 
 
 REASON_OP: Final[str] = "op is add, update, park, drop, reset, due_today, topic_map, send_sheet or bind_tutor"

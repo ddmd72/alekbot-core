@@ -521,7 +521,7 @@ nothing. Deleting the live job, then, in a later change, the two retired task ty
   Claude 6300 s or 3000 s with the keep-alive off, OpenAI 7200 s or 1200 s; 7500 s for a turn without a frame or a
   provider without a keep-alive interval). `PROJECT_FOLD_IDLE_S`, when set, overrides that delay (a manual lever).
   And the `ceiling` fold at once when the prompt of the turn's last model call (every input leg) was above
-  `PROJECT_FOLD_CEILING_TOKENS` (default 150000); the owner's `$new` / `$reset` in the workroom, and his "Switch and start
+  `PROJECT_FOLD_CEILING_TOKENS` (default 250000); the owner's `$new` / `$reset` in the workroom, and his "Switch and start
   fresh" click on a model proposal, enqueue `new` at once (and acknowledge it); `unbind` is reserved for `$project off`
   and the "Unbind" click on the projects specialist's proposal, which runs the same OFF; `close` is enqueued by the
   owner's "Close project" click (the project's last fold, the only trigger a closed project folds on: its status is

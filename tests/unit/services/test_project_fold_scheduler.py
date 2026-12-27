@@ -70,7 +70,7 @@ async def test_the_idle_delay_is_the_one_the_scheduler_was_built_with(world):
     assert 590 < first["delay"] <= 600 and 7490 < second["delay"] <= 7500
 
 
-@pytest.mark.parametrize("tokens,ceiling_tokens,ceiling", [(150_001, None, True), (150_000, None, False),
+@pytest.mark.parametrize("tokens,ceiling_tokens,ceiling", [(250_001, None, True), (250_000, None, False),
                                                            (None, None, False), (5_001, 5000, True),
                                                            (4_000, 5000, False)])
 async def test_a_prompt_over_the_ceiling_also_enqueues_the_ceiling_fold_at_once(world, tokens, ceiling_tokens,
@@ -87,7 +87,7 @@ async def test_a_prompt_over_the_ceiling_also_enqueues_the_ceiling_fold_at_once(
 
 async def test_a_redelivered_turn_enqueues_its_folds_once(world):
     store, scheduler, client = world
-    turn = await _turn(store, prompt_tokens=200_000)
+    turn = await _turn(store, prompt_tokens=300_000)
     await scheduler.after_owner_turn("u1", "demo-project", turn)
     await scheduler.after_owner_turn("u1", "demo-project", turn)
     assert [body["trigger"] for _, body in client.worker_tasks()] == ["idle", "ceiling"]
@@ -108,7 +108,7 @@ async def test_a_requested_fold_runs_at_once_keyed_by_the_last_seq(world, trigge
 
 async def test_triggers_of_one_turn_get_distinct_task_names(world):
     store, scheduler, client = world
-    turn = await _turn(store, prompt_tokens=200_000)
+    turn = await _turn(store, prompt_tokens=300_000)
     await scheduler.after_owner_turn("u1", "demo-project", turn)
     await scheduler.request("u1", "demo-project", FoldTrigger.NEW)
     assert len({t["name"] for t in _tasks(client)}) == 3

@@ -1738,7 +1738,8 @@ parts. What lives where in it: [Learning's engineering map](../coaching_learning
   `voice_binding.VoiceBinding`, which Learning names `TutorBinding`), so two bindings are impossible by construction.
   `TutorBindingService.bind` (called through `learner_record`'s `bind_tutor`, which Learning's hook 1 wires only in a
   run with the owner present: `learner_tool.tutor_bind`) replaces a previous binding in one transaction and the tool
-  answers which project lost it; closing the bound project clears the pointer (`ProjectCommandService`'s hook 5,
+  answers which project held it and that an open course keeps its calls, since with several courses open a call names its
+  course (`NATIVE_CALL_APP_RFC.md` §5.8); closing the bound project clears the pointer (`ProjectCommandService`'s hook 5,
   `LifecycleEvent.CLOSED`: Learning's part releases it). `TutorCallService.call_context` adds to a call's session config
   the block drawn by code (`tutor_call_block`): `language`, `first_language`, `how_to_talk`, `mode`, `talk`, `pace`,
   `task` (the sheet of the lesson that owes its call, or what stands in its place), `measure` and `repeat`, each only

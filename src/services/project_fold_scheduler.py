@@ -7,8 +7,8 @@
   1 h 45 (0 h 50 with the keep-alive off), OpenAI 2 h 00 (0 h 20). A turn without a frame or whose provider has no
   keep-alive interval (Gemini, Grok, an older OpenAI model, Claude's five-minute entries): `DEFAULT_IDLE_S`
   (7500 s, 2 h 05 min). `PROJECT_FOLD_IDLE_S`, when set, overrides every one of these (a manual lever).
-  And, when the prompt of the turn's last model call was larger than `PROJECT_FOLD_CEILING_TOKENS` (default 150000,
-  below the price steps some providers apply to long prompts), the ceiling fold at once, which never checks
+  And, when the prompt of the turn's last model call was larger than `PROJECT_FOLD_CEILING_TOKENS` (default 250000:
+  a cached read of a long talk costs less than a fold in the middle of it, and OpenAI doubles its price above 272K), the ceiling fold at once, which never checks
   supersession.
 - `$new` in the owner's project channel, and `$project off` before it unbinds (C2): a fold at once, keyed by the last
   allocated seq.
@@ -29,7 +29,7 @@ from ..ports.task_queue import TaskQueue
 from ..utils.logger import logger
 
 DEFAULT_IDLE_S = 7500
-DEFAULT_CEILING_TOKENS = 150_000
+DEFAULT_CEILING_TOKENS = 250_000
 
 
 class ProjectFoldScheduler:

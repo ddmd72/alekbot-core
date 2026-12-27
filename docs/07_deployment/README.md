@@ -893,7 +893,7 @@ deploy key unless stated; set one by hand only for a test, a lasting value goes 
   the idle fold enqueued after each owner turn of a workroom by that many seconds for every provider; unset, the delay
   follows the cache schedule the keep-alive's pings follow (`src/domain/project_cache_schedule.py`: Claude 1 h 45,
   OpenAI 2 h 00, 0 h 50 / 0 h 20 with `PROJECT_CACHE_KEEPALIVE=0`, 7500 s for a provider without a keep-alive;
-  `decisions/project_cache_keepalive.md`); `PROJECT_FOLD_CEILING_TOKENS` (default 150000) is the prompt size of a turn's last model
+  `decisions/project_cache_keepalive.md`); `PROJECT_FOLD_CEILING_TOKENS` (default 250000) is the prompt size of a turn's last model
   call, every input leg, above which the ceiling fold is enqueued at once. Both are read once when the graph is built
   (`src/composition/project_setup.py::fold_knob`, passed into `ProjectFoldScheduler`, so a change needs a new revision;
   an unparsable or negative value is the default with one WARNING; no deploy key). The fold itself:

@@ -301,7 +301,7 @@ def spoken_learning_turn(project_type: Optional[str], owner_present: bool,
 
 
 def tutor_bind(bind: BindTutor, user_id: str, slug: str) -> TutorBind:
-    """`learner_record`'s bind_tutor for this run: binds the voice tutor to `slug` and says which project lost it; a
+    """`learner_record`'s bind_tutor for this run: binds the voice tutor to `slug` and says which project held it before; a
     binding that did not take is refused as unavailable."""
 
     async def bound() -> str:
