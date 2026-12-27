@@ -88,3 +88,24 @@ async def test_the_calls_are_those_read_since_this_intake_began(kit_db, monkeypa
     assert await opening() == 0                                 # a second intake counts none of the first one's
     await _read(world, "call-c")
     assert await opening() == 1
+
+
+def test_a_long_situation_is_cut_at_a_word_and_the_second_task_keeps_its_own_words():
+    long = " ".join(f"toyword{n}" for n in range(400))
+    text = _task(1, value("s1", "situations", {"text": long}, key="s1")).text
+    before, after = _task(1, SITUATION).text.split("Toy situation ahead")
+    assert text.startswith(before) and text.endswith(after) and TASK_MAX - 15 < len(text) <= TASK_MAX
+    assert (long + " ").startswith(text[len(before):-len(after)] + " ")
+
+
+def test_of_many_interests_the_third_task_names_whole_ones_the_newest_first_and_keeps_its_own_words():
+    before, after = _task(2, LIKED).text.split("Toy interest")
+    said = [f"Toy interest {n:02d} ".ljust(99, "x") + "y" for n in range(14)]
+    held = [value(f"i{n}", "interests", {"text": words}, key=f"i{n}") for n, words in enumerate(said)]
+    text = _task(2, *held).text
+    assert text.startswith(before) and text.endswith(after) and TASK_MAX - 102 < len(text) <= TASK_MAX
+    named = text[len(before):-len(after)].split("; ")
+    assert 1 < len(named) < 14 and named == said[:len(named)]
+    alone = _task(2, value("i1", "interests", {"text": " ".join(["toyword"] * 400)}, key="i1")).text
+    assert alone.startswith(before) and alone.endswith(after) and TASK_MAX - 15 < len(alone) <= TASK_MAX
+    assert set(alone[len(before):-len(after)].split(" ")) == {"toyword"}

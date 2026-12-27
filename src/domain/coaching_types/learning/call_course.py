@@ -199,10 +199,22 @@ def _situation(facts: Facts) -> str:
     return _said(ahead[0]) if ahead else ""
 
 
-def _liked(facts: Facts) -> str:
+def _liked(facts: Facts) -> Tuple[str, ...]:
     """What they said they like, the newest first."""
-    return "; ".join(w for v in sorted(facts.values.get(INTERESTS, ()), key=lambda v: (v.envelope.on, v.envelope.at), reverse=True)
-                     if v.status != EntryStatus.ENDED.value and (w := _said(v)))
+    return tuple(w for v in sorted(facts.values.get(INTERESTS, ()), key=lambda v: (v.envelope.on, v.envelope.at), reverse=True)
+                 if v.status != EntryStatus.ENDED.value and (w := _said(v)))
+
+
+def _with_theirs(task: str, slot: str, entries: Sequence[str]) -> str:
+    """`task` with the learner's `entries` in its `slot`: as many whole ones as leave the task's own words their room, or
+    the first alone, cut at a word."""
+    room = TASK_MAX - len(task.replace(slot, ""))
+    kept = cut_at_word(entries[0], room)
+    for entry in entries[1:]:
+        if len(kept) + len("; ") + len(entry) > room:
+            break
+        kept += "; " + entry
+    return task.replace(slot, kept)
 
 
 def _intake_task(facts: Facts, before: int) -> CallTask:
@@ -210,9 +222,13 @@ def _intake_task(facts: Facts, before: int) -> CallTask:
     more than any one could."""
     situation, liked = _situation(facts), _liked(facts)
     task = INTAKE_TASKS[min(before, len(INTAKE_TASKS) - 1)]
-    task = task.replace("{refused}", _REFUSED.replace("{situation}", situation) if situation else _REFUSED_BY_A_CLERK)
-    task = task.replace("{about}", _LIKED_ONES.replace("{liked}", liked) if liked else _ANYTHING)
-    return CallTask(_cut(task), None, Measure.INTAKE)
+    task = task.replace("{refused}", _REFUSED if situation else _REFUSED_BY_A_CLERK)
+    task = task.replace("{about}", _LIKED_ONES if liked else _ANYTHING)
+    if "{situation}" in task:
+        task = _with_theirs(task, "{situation}", (situation,))
+    elif "{liked}" in task:
+        task = _with_theirs(task, "{liked}", liked)
+    return CallTask(task, None, Measure.INTAKE)
 
 
 def _waiting_talk(facts: Facts) -> Optional[CallTask]:
@@ -223,7 +239,7 @@ def _waiting_talk(facts: Facts) -> Optional[CallTask]:
         return None
     situation, liked = _situation(facts), _liked(facts)
     about = (_OF_A_SITUATION + situation if situation else
-             _OF_WHAT_THEY_LIKE + (_LIKED + liked if liked else ""))
+             _OF_WHAT_THEY_LIKE + (_LIKED + "; ".join(liked) if liked else ""))
     return CallTask(_cut(WAITING_TALK + about.strip()), None)
 
 
