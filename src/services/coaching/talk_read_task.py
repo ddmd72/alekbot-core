@@ -24,13 +24,15 @@ like any other. With the switch off the turns go unread.
 
 Public interface:
     CUT_WAIT_S, CUT_LOOKS, ANSWER_WAIT_S, ANSWER_WAITS_S, MAX_TRIES
+    TalkCalls(ask, archive, write)                 the task's calls out of itself
     AskModel                    (user id, account id, project, request) -> the answer; raises when there is none
-    TalkReadTask(users, projects, store, registry, read, folds, write, ask, archive, queue, keeper, on, clock)
+    TalkReadTask(users, projects, store, registry, read, folds, calls, queue, keeper, on, clock)
     __call__(payload, headers) -> (answer, status)
 """
 from __future__ import annotations
 
 import asyncio
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Dict, List, Mapping, Tuple
 
@@ -66,14 +68,24 @@ AskModel = Callable[[str, str, Project, TalkRequest], Awaitable[Mapping[str, Any
 Answer = Tuple[Dict[str, Any], int]
 
 
+@dataclass(frozen=True)
+class TalkCalls:
+    """The task's calls out of itself, built by composition: the model that reads, the archive the earlier words of the day come
+    from, and the fold's own writer, which stores what was read."""
+
+    ask: AskModel
+    archive: ArchiveText
+    write: FoldWritesHook
+
+
 def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
 class TalkReadTask:
     def __init__(self, users: UserRepository, projects: ProjectStorePort, store: CoachingStorePort,
-                 registry: CoachingRegistry, read: ReadProgramme, folds: Mapping[str, TypeFold], write: FoldWritesHook,
-                 ask: AskModel, archive: ArchiveText, queue: TalkReadQueue, keeper: TalkKeeper, on: Callable[[], bool],
+                 registry: CoachingRegistry, read: ReadProgramme, folds: Mapping[str, TypeFold], calls: TalkCalls,
+                 queue: TalkReadQueue, keeper: TalkKeeper, on: Callable[[], bool],
                  clock: Callable[[], datetime] = _utc_now) -> None:
         self._users = users
         self._projects = projects
@@ -81,9 +93,9 @@ class TalkReadTask:
         self._registry = registry
         self._read = read
         self._folds = folds
-        self._write = write
-        self._ask = ask
-        self._archive = archive
+        self._write = calls.write
+        self._ask = calls.ask
+        self._archive = calls.archive
         self._queue = queue
         self._keeper = keeper
         self._on = on

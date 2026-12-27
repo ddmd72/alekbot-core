@@ -368,7 +368,7 @@ P12's (below).
 | `src/services/coaching/fold_records.py` | hook 8, `FoldRecordsReader.records`: one read of the programme as for a chat (`state=True`), the summary's strands uncut, every counted fact; a failed read is said in the block, never raised; for a type with a half of the fold also the places to look (`TypeFold.places`), before the counted facts |
 | `src/domain/coaching/extension/fold.py` | what the kernel and a type's half of the fold tell each other: `FoldTalk` (the folded turns, their client days, what each has on record, what of these days quotes a file), `FoldItem`, `FoldResult`, the protocol `TypeFold`; `result_of`, what the coaching tool's answer to one item came to |
 | `src/services/coaching/fold_writes.py` | hook 9, `FoldWriter.write`: each item checked, given to the type's half and counted; `read_talk`, which hook 8 uses too |
-| `src/domain/coaching/talk_read.py`, `src/services/coaching/talk_read_queue.py`, `talk_read_task.py`, `talk_archive.py`, `talk_keeper.py` | hook 10 and the reading of a talk after its fold: the mark, the offer, the task `coaching_talk_read`, the day's earlier words, who deletes the kept turns |
+| `src/domain/coaching/talk_read.py`, `src/services/coaching/talk_read_queue.py`, `talk_read_task.py`, `talk_archive.py`, `talk_keeper.py`, `src/composition/talk_read_setup.py` | hook 10 and the reading of a talk after its fold: the mark, the offer, the task `coaching_talk_read`, the day's earlier words, who deletes the kept turns; the wiring: one keeper for the tick and the task, and the task's calls (`TalkCalls`) |
 | `src/services/coaching/card_count.py` | `count_cards`: the kinds of a type counted off the event loop within `CARD_SECONDS`, each failing alone; shared by hook 1 and hook 8 |
 | `src/services/workspace_service.py` | the `client/` root (`ReadRoot.pages`): `view`, `grep`, `history` for the run's project only; every other command refused `read_only`; `projects/<own slug>/client/…` is read as `client/…` in a project that has the pages, unless a live file of the project stands at that very path |
 
@@ -755,7 +755,7 @@ Held: plan_check's due on the agenda (P19, from the computed exit).
   then raises `TalkReaderUnavailable`. Its cost is the project's kind `talk_read`. It is no kernel module (its words are
   a type's). Its prompt is profile `coaching_talk_reader` with two `…_COACHING_TALK_READER` tokens, uploaded before a
   deploy that calls it. `build_talk_reader` makes it
-  the reading task's `ask`.
+  the reading task's `TalkCalls.ask`.
 - **With no registered type** nothing writes a `pending` record, so nothing is enqueued; a task that arrives
   answers `no_coaching_type` before any read or call.
 - **The model is the project's own** (the owner's decision of 2026-12-22, RFC §14 item 1): the task hands the agent the

@@ -21,7 +21,7 @@ run (COACHING_PLATFORM_RFC §5.4.8) is built with the day task, both over the en
 is a task queue; so is the giving of a text a closed sitting keeps (§5.4.9), which posts through `notification_service`, over
 its `kept_texts`. The reading of a talk after its fold (§5.7, hook 10) writes by the fold's own writer (`project_fold`) and asks
 the model through `talk_reader`; either None, or no task queue: it answers 501. What was kept to be read is looked after by the
-day tick all the same.
+day tick all the same, over the same keeper (`talk_read_setup.build_talk_reads`).
 """
 from typing import Any, Awaitable, Callable, Dict, Mapping, Optional, Tuple
 
@@ -69,7 +69,6 @@ from ..services.coaching.day_tick_task import DayTickTask
 from ..services.coaching.plan_check_task import PlanChecker, PlanCheckTask
 from ..services.coaching.kept_text_task import KeptTextTask
 from ..services.coaching.plan_run_task import PlanRunTask
-from ..services.coaching.talk_keeper import TalkKeeper
 from ..services.coaching.talk_read_task import AskModel, TalkReadTask
 from ..services.coaching_types.learning.tutor_call_review_task import TutorCallReviewTask
 from ..services.user_notification_service import UserNotificationService
@@ -80,8 +79,9 @@ from ..domain.config_resolution import EffectiveFor
 from .coaching_engine_setup import CoachingEngine
 from .memory_inbox_setup import MemoryInbox
 from .owner_inbox_setup import OwnerInbox
-from .project_fold_setup import ProjectFold, archive_text
+from .project_fold_setup import ProjectFold
 from .project_keepalive_setup import ProjectKeepalive
+from .talk_read_setup import build_talk_reads
 from .tutor_call_setup import review_again, tutor_call_record, tutor_review_cutoff
 
 
@@ -102,8 +102,7 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
                        draft_event_marks: Optional[DedupStore] = None,
                        project_keepalive: Optional[ProjectKeepalive] = None, workspace_store: Optional[WorkspaceStorePort] = None,
                        owner_inbox: Optional[OwnerInbox] = None, plan_checker: Optional[PlanChecker] = None,
-                       geoip_download: Optional[Callable[[], Awaitable[bytes]]] = None, coaching: Optional[CoachingEngine] = None,
-                       talk_reader: Optional[AskModel] = None) -> Mapping[str, WorkerTask]:
+                       geoip_download: Optional[Callable[[], Awaitable[bytes]]] = None, coaching: Optional[CoachingEngine] = None, talk_reader: Optional[AskModel] = None) -> Mapping[str, WorkerTask]:
     """Task type -> runner for every task served outside `WorkerHandler` (what a None dependency means: module docstring)."""
     tasks: Dict[str, WorkerTask] = {}
     empty_answer_reporter = BackgroundEmptyAnswerReporter(alert_sink=alert_sink)
@@ -113,6 +112,7 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
         tasks["execute_reminder"] = ExecuteReminderTask(
             notes_port=notes_port, user_repo=user_repo, ensure_agents=ensure_agents, notification_service=notification_service, effective_config=effective_config,
             reminder_fire=coaching.gate if coaching is not None else run_every_reminder)
+    talks = build_talk_reads(coaching, project_store, project_fold, talk_reader)
     if coaching is None or task_dispatch is None or project_store is None or coaching.plan_runs is None or coaching.kept_texts is None:
         tasks["coaching_day_tick"] = DisabledTask("coaching_day_tick: not configured", 501, {"error": "not configured"})
         tasks["coaching_day"] = DisabledTask("coaching_day: not configured", 501, {"error": "not configured"})
@@ -120,7 +120,7 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
         tasks["coaching_kept_text"] = DisabledTask("coaching_kept_text: not configured", 501, {"error": "not configured"})
     else:
         programme = (user_repo, project_store, coaching.store, coaching.registry)
-        tasks["coaching_day_tick"] = DayTickTask(*programme, task_dispatch, coaching.deadline_seconds, kept_texts=coaching.kept_texts, talks=TalkKeeper(coaching.store, project_store, coaching.registry))
+        tasks["coaching_day_tick"] = DayTickTask(*programme, task_dispatch, coaching.deadline_seconds, kept_texts=coaching.kept_texts, talks=talks.keeper)
         tasks["coaching_day"] = DayTask(*programme, coaching.reader, coaching.settle, coaching.mirror, notification_service.notify, ensure_agents, plan_first=coaching.plan_runs.before_day)
         tasks["coaching_plan_run"] = PlanRunTask(*programme, coaching.plan_runs, notification_service.notify, ensure_agents)
         tasks["coaching_kept_text"] = KeptTextTask(*programme, coaching.kept_texts, notification_service.post_to_workroom)
@@ -128,14 +128,10 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
         tasks["coaching_plan_check"] = DisabledTask("coaching_plan_check: not configured", 501, {"error": "not configured"})
     else:
         tasks["coaching_plan_check"] = PlanCheckTask(user_repo, project_store, coaching.store, coaching.registry, coaching.reader, plan_checker, on_findings=coaching.plan_runs.start if coaching.plan_runs else None)
-    if (talk_reader is None or coaching is None or project_store is None or project_fold is None
-            or coaching.talk_reads is None or coaching.programmes is None):
+    if talks.calls is None:
         tasks["coaching_talk_read"] = DisabledTask("coaching_talk_read: not configured", 501, {"error": "not configured"})
     else:
-        tasks["coaching_talk_read"] = TalkReadTask(
-            user_repo, project_store, coaching.store, coaching.registry, coaching.programmes.read, coaching.folds,
-            project_fold.side.writes, talk_reader, archive_text(project_fold.files), coaching.talk_reads,
-            TalkKeeper(coaching.store, project_store, coaching.registry), talk_read_enabled)
+        tasks["coaching_talk_read"] = TalkReadTask(user_repo, project_store, coaching.store, coaching.registry, coaching.programmes.read, coaching.folds, talks.calls, coaching.talk_reads, talks.keeper, talk_read_enabled)
     if video_registry is None or task_dispatch is None:
         tasks["video_generation_polling"] = DisabledTask("video_generation_polling: video_registry or task_dispatch not configured", 500, {"error": "video_generation not configured"})
     else:
@@ -194,18 +190,13 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
         tasks["memory_inbox_final"] = DisabledTask("memory_inbox_final: memory inbox not configured", 501, refusal)
         tasks["memory_inbox_sweep"] = DisabledTask("memory_inbox_sweep: memory inbox not configured", 501, refusal)
     else:
+        inbox: Dict[str, Any] = dict(store=memory_inbox.store, task_queue=memory_inbox.task_queue, user_repo=user_repo, owner_zones=memory_inbox.owner_zones)
         tasks["memory_inbox_triage"] = MemoryInboxTriageTask(
-            store=memory_inbox.store, triage_pass=memory_inbox.triage_pass, lease=memory_inbox.lease,
-            task_queue=memory_inbox.task_queue, user_repo=user_repo,
-            owner_zones=memory_inbox.owner_zones, languages=memory_inbox.languages,
+            **inbox, triage_pass=memory_inbox.triage_pass, lease=memory_inbox.lease, languages=memory_inbox.languages,
             notifications=notification_service, run_timeout_s=memory_inbox.run_timeout_s)
         tasks["memory_inbox_final"] = MemoryInboxFinalTask(
-            store=memory_inbox.store, final_pass=memory_inbox.final_pass, lease=memory_inbox.lease,
-            task_queue=memory_inbox.task_queue, user_repo=user_repo, owner_zones=memory_inbox.owner_zones,
-            profile_step=memory_inbox.profile_step, run_timeout_s=memory_inbox.run_timeout_s)
-        tasks["memory_inbox_sweep"] = MemoryInboxSweepTask(
-            store=memory_inbox.store, task_queue=memory_inbox.task_queue, user_repo=user_repo,
-            owner_zones=memory_inbox.owner_zones)
+            **inbox, final_pass=memory_inbox.final_pass, lease=memory_inbox.lease, profile_step=memory_inbox.profile_step, run_timeout_s=memory_inbox.run_timeout_s)
+        tasks["memory_inbox_sweep"] = MemoryInboxSweepTask(**inbox)
     if owner_inbox is None:
         refusal = {"error": "owner inbox not configured"}
         tasks["owner_inbox_prepare"] = DisabledTask("owner_inbox_prepare: not configured", 501, refusal)

@@ -40,7 +40,6 @@ from src.services.config_admin_service import ConfigAdminService
 from src.composition.external_task_setup import build_external_task_service, build_task_files, wake_own_hosts
 from src.composition.companion_inbox_setup import build_companion_inbox
 from src.composition.companion_setup import Companions
-from src.services.coaching.plan_check_task import PlanChecker
 from src.services.coaching.programme_reader import ProgrammeReader
 from src.services.coaching.talk_read_task import AskModel
 from src.services.coaching_types.learning.tutor_call_service import TutorCallService
@@ -64,7 +63,7 @@ from src.composition.confirm_command_setup import build_command_confirmations
 from src.composition.notification_setup import Notifications, build_notifications
 from src.composition.operations_setup import Operations, build_billing_agent, build_operations
 from src.composition.project_fold_setup import ProjectFold, build_project_fold
-from src.composition.project_keepalive_setup import ProjectKeepalive, build_project_keepalive
+from src.composition.project_keepalive_setup import build_project_keepalive
 from src.composition.playbook_pilot_setup import coaching_signal_cards, install_playbook_pilot, playbook_skill_source
 from src.composition.project_setup import (
     ProjectBasis,
@@ -111,7 +110,6 @@ from src.infrastructure.agent_coordinator import AgentCoordinator
 from src.infrastructure.agent_manifest import ALL_DESCRIPTORS
 from src.infrastructure.agent_registry import AgentRegistry
 from src.ports.cipher_port import CipherPort
-from src.ports.project_store_port import ProjectStorePort
 from src.ports.html_renderer_port import HtmlRendererPort
 from src.services.agent_fallback_service import AgentFallbackService
 from src.services.authentication_service import AuthenticationService
@@ -370,13 +368,12 @@ def build_application_graph(config: dict, db_client: Any, packs: Optional[Stored
                                        projects=projects.sessions, project_folds=projects.fold_scheduler,
                                        project_keepalive=projects.keepalive_scheduler,
                                        project_commands=project_commands, project_drafts=drafts.service, owner_inbox=owner_inbox.chat if owner_inbox is not None else None)
-    talk_reader = build_talk_reader(agents.factory, container.prompt_content_store)
     worker_handler = _build_worker_handler(
         db_client, env_config, container=container, identity=identity, ops=ops, delivery=delivery,
         notifications=notifications, jobs=jobs, companions=companions, agents=agents, integrations=integrations,
         memory=memory, video_registry=video_registry, languages=languages, slack_adapter=slack_adapter,
-        external_tasks=external_tasks, owner_inbox=owner_inbox, project_fold=_project_fold_task(container, projects, agents, project_basis, coaching_reads.reader, coaching_engine, talk_reader),
-        project_store=projects.store, project_keepalive=build_project_keepalive(projects=projects, factory=agents.factory), geoip_download=geoip.download, coaching=coaching_engine, plan_checker=build_plan_checker(agents.factory, container.skill_file_resolver, container.prompt_content_store), talk_reader=talk_reader)
+        external_tasks=external_tasks, owner_inbox=owner_inbox, projects=projects, basis=project_basis, reader=coaching_reads.reader,
+        geoip_download=geoip.download, coaching=coaching_engine)
     telegram_adapter = _build_telegram(db_client, env_config, chat=chat, container=container, identity=identity,
                                        ops=ops, languages=languages, notifications=notifications,
                                        worker_handler=worker_handler)
@@ -544,17 +541,15 @@ def _build_worker_handler(db_client: Any, env_config: EnvironmentConfig, *, cont
                           memory: Memory, video_registry: ProviderRegistry, languages: Languages,
                           slack_adapter: HTTPModeAdapter,
                           external_tasks: Optional[ExternalTaskService],
-                          project_fold: Optional[ProjectFold] = None,
-                          project_store: Optional[ProjectStorePort] = None,
-                          project_keepalive: Optional[ProjectKeepalive] = None,
+                          projects: Projects, basis: ProjectBasis, reader: ProgrammeReader,
                           owner_inbox: Optional[OwnerInbox] = None,
                           geoip_download: Optional[Callable[[], Awaitable[bytes]]] = None,
-                          coaching: Optional[CoachingEngine] = None,
-                          plan_checker: Optional[PlanChecker] = None, talk_reader: Optional[AskModel] = None) -> WorkerHandler:
+                          coaching: Optional[CoachingEngine] = None) -> WorkerHandler:
     """`/worker`: Cloud Tasks is at-least-once, so claims keyed by task name stop a redelivered task from running twice
     (a claim whose attempt died is taken over by the retry; the 1 h TTL is garbage collection and the done-window, not
-    the liveness rule). Built after the Slack adapter, whose queued-event entry it takes."""
+    the liveness rule). Built after the Slack adapter, whose queued-event entry it takes. The project runners' parts and the coaching checks' calls are built here."""
     user_repo, ensure_agents = identity.user_repo, agents.factory.ensure_agents_for_user
+    talk_reader = build_talk_reader(agents.factory, container.prompt_content_store)
     return WorkerHandler(
         task_claims=FirestoreTaskClaimStore(
             db_client=db_client,
@@ -594,13 +589,16 @@ def _build_worker_handler(db_client: Any, env_config: EnvironmentConfig, *, cont
             account_repo=identity.account_repo, geo_mark_turn=slack_adapter.handle_geo_mark_turn,
             external_tasks=external_tasks, workspace=container.workspace_service,
             memory_inbox=memory.memory_inbox, effective_config=container.config_service.effective_for,
-            project_fold=project_fold, project_store=project_store, workspace_store=container.workspace_store,
+            project_fold=_project_fold_task(container, projects, agents, basis, reader, coaching, talk_reader),
+            project_store=projects.store, workspace_store=container.workspace_store,
             # One turn per project draft and outcome; 7 days outlive the draft's own life.
             draft_event_marks=FirestoreDedupStore(
                 db_client=db_client, collection_name=env_config.worker_task_dedup_collection,
                 ttl_seconds=DRAFT_EVENT_MARK_TTL_S),
-            project_keepalive=project_keepalive, owner_inbox=owner_inbox, geoip_download=geoip_download,
-            coaching=coaching, plan_checker=plan_checker, talk_reader=talk_reader),
+            project_keepalive=build_project_keepalive(projects=projects, factory=agents.factory),
+            owner_inbox=owner_inbox, geoip_download=geoip_download, coaching=coaching,
+            plan_checker=build_plan_checker(agents.factory, container.skill_file_resolver, container.prompt_content_store),
+            talk_reader=talk_reader),
     )
 
 
