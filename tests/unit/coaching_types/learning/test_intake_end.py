@@ -201,3 +201,18 @@ async def test_evidence_of_another_skill_or_of_an_earlier_intake_supports_no_lev
     intake.world.night(2)
     await intake.wrote(_shown("writing"))
     assert "writing, 0 of 3" in (await intake.ends())[0]
+
+
+@pytest.mark.parametrize("step", ["intake", "goals"])
+async def test_the_refusal_never_asks_to_bind_the_course_for_the_intake_it_is_bound_for(intake, step):
+    said = await (await intake.world.turn()).coaching(step, item("set", attribute=BOUND_FOR, value="goals"))
+    assert said.failed and "`bound_for` is left as it is" in said.result_str
+    assert "bound for intake" not in said.result_str and "bind the course" not in said.result_str
+    assert ("and until then leave `bound_for` as it is" in said.result_str) is (step == "goals")
+
+
+async def test_a_start_that_would_go_past_an_intake_never_held_is_still_told_to_bind_it(kit_db):
+    world = await LessonWorld(kit_db).begin((), bound_for="start")
+    said = await (await world.turn()).coaching("start", item("set", attribute=BOUND_FOR, value="goals", why="correction: toy"))
+    assert said.failed and "until then bind the course for intake" in said.result_str
+    assert "`bound_for` is left as it is" not in said.result_str

@@ -10,7 +10,7 @@ Public interface:
     COACHING_TOOL, COACHING_DESCRIPTION, PARAMS              the declaration's texts
     call_refused(reason), call_answer(step, lines, written, refused), item line builders, the refusal reasons
     field_forms(specs, ids_named)                    how a time, a day or ids are sent, for a refusal about them
-    step_open(step, missing, untold, by, tasks)      why a step of the acquaintance does not end
+    step_open(step, missing, untold, by, tasks, bound)     why a step of the acquaintance does not end
     modality_refusals(answer, modality) -> int      how many items of an answer were refused for how the words came
 """
 from __future__ import annotations
@@ -484,21 +484,23 @@ def intake_open(unplaced: Sequence[str]) -> str:
             f"{_listed(unplaced)}; write each, then conclude")
 
 
-def tasks_open(step: str, tasks: Mapping[str, str]) -> str:
+def tasks_open(step: str, tasks: Mapping[str, str], bound: bool) -> str:
     """`tasks`: what is short of its count, each as it stands, and the belief that closes it."""
+    stays = "Until they are in, `bound_for` is left as it is. " if bound else ""
     beliefs = " or ".join(f"`{name}`" for name in dict.fromkeys(tasks.values()))
     return (f"{step} does not conclude yet: these tasks are not on record: {'; '.join(tasks)}. They are held with the "
-            "learner, in this meeting or the next; a record of what did not happen would aim the whole course wrong. Until "
-            f"they are in, the course stays bound for {step}. When they cannot or will not do more, a skill short of its "
-            f"tasks is closed by its {beliefs}, from what is on record, or `not_shown` with nothing on record; it counts when "
-            "written on a later day than the last task")
+            "learner, in this meeting or the next; a record of what did not happen would aim the whole course wrong. "
+            f"{stays}When they cannot or will not do more, a skill short of its tasks is closed by its "
+            f"{beliefs}, from what is on record, or `not_shown` with nothing on record; it counts when written on "
+            "a later day than the last task")
 
 
 def step_open(step: str, missing: Sequence[str], untold: Sequence[Tuple[str, str]], by: str = "",
-              tasks: Mapping[str, str] = MappingProxyType({})) -> str:
+              tasks: Mapping[str, str] = MappingProxyType({}), bound: bool = False) -> str:
     """Why a step of the acquaintance does not end: what its record lacks, what only the client can say (each by its
     attribute and in words), and what they have not done yet (`tasks`, by how each stands, with its belief); `by`: the step that wrote,
-    told what to do when it is another one."""
+    told what to do when it is another one. `bound`: whether the course is bound for the step already; then nothing asks to
+    bind it again, since that write by the step itself would begin its window anew."""
     said = []
     if missing:
         said.append(intake_open(missing) if step == INTAKE else
@@ -509,10 +511,10 @@ def step_open(step: str, missing: Sequence[str], untold: Sequence[Tuple[str, str
                     "The step goes on until each is there; that they would rather not say is an answer too, written in its "
                     "place as they said it")
     if tasks:
-        said.append(tasks_open(step, tasks))
+        said.append(tasks_open(step, tasks, bound))
     if by and by != step:
-        said.append(f"The course has not left {step}: write what is missing by a call with step {step}, and until then bind "
-                    f"the course for {step}")
+        until = "leave `bound_for` as it is" if bound else f"bind the course for {step}"
+        said.append(f"The course has not left {step}: write what is missing by a call with step {step}, and until then {until}")
     return ". ".join(said)
 
 

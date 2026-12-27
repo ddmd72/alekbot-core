@@ -578,7 +578,8 @@ def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepar
                 words = {it.name: it.words for it in items if it.kind is ChecklistKind.TOLD}
                 tasks = {s.words: s.item.held.attribute for s in stands if not s.met and s.item.held is not None}
                 still_open.append(texts.step_open(ending, [m for m in missing if m not in words and m not in tasks],
-                                                  [(m, words[m]) for m in missing if m in words], ctx.step, tasks))
+                                                  [(m, words[m]) for m in missing if m in words], ctx.step, tasks,
+                                                  bound=before.get("value") == ending))
         if still_open:
             return _refused(". ".join(still_open))
         # Every refusal comes before the first allocation: a refused item uses up no id (the store writes back the
