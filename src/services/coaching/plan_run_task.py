@@ -40,7 +40,7 @@ from ...domain.coaching.plan_run_texts import PLAN_FRAME, plan_event
 from ...domain.coaching.registry import CoachingRegistry
 from ...domain.coaching_hooks import COACHING_PLAN_RUN_ORIGIN
 from ...domain.notification_kind import NotificationKind
-from ...domain.notify_result import NotifyResult
+from ...domain.notify_result import NotifyResult, is_empty_answer
 from ...domain.turn_event import TurnEvent
 from ...ports.coaching_store_port import CoachingStorePort
 from ...ports.project_store_port import ProjectStorePort
@@ -169,7 +169,8 @@ class PlanRunTask:
                 agent_id_override=f"smart_response_agent_{run.user_id}", suppress_transient_retry=True,
                 origin_detail=ORIGIN_DETAIL, project_slug=run.slug, framing_suffix="",
                 turn_event=TurnEvent(header, lines), turn_id=f"{ORIGIN_DETAIL}:{run.key}:{tries}", post=False)
-            logger.info("[CoachingPlanRun] %s: the run ended %s %s", run.who, result.agent_status.value, result.error or "")
+            ended = "silent" if is_empty_answer(result) else f"{result.agent_status.value} {result.error or ''}".rstrip()
+            logger.info("[CoachingPlanRun] %s: the run ended %s", run.who, ended)
         except Exception as e:
             logger.error("[CoachingPlanRun] %s: the run failed: %s: %s", run.who, type(e).__name__, e, exc_info=True)
 
