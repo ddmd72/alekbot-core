@@ -10,14 +10,14 @@ from src.adapters.filesystem_project_template_loader import (PROJECT_PACKAGES_RO
                                                              load_yaml_text)
 from src.composition import coaching_setup
 from src.composition.coaching_setup import TypeEntry, build_coaching_kernel
-from src.domain.coaching.api import FieldKind, KeyKind, Layer, MergeRule, TypeData
+from src.domain.coaching.api import FieldKind, Held, KeyKind, Layer, MergeRule, TypeData
 from src.domain.coaching.evidence_sources import modality_taken, sources_for
 from src.domain.coaching.names import KERNEL_STEPS
 from src.domain.coaching.switches import Switches
 from src.domain.coaching.validation import TypeAssets, descriptor_problems
 from src.domain.coaching_types.learning import boxes, steps, vocabulary
 from src.domain.coaching_types.learning.descriptor import PACK_PARTS, descriptor
-from src.domain.moment_vocabulary import MODES, ContourType
+from src.domain.moment_vocabulary import MODES, PROJECT_MODES, ContourType
 from src.domain.project_template import TemplateError
 from tests.support.invented_pack import replaced, under
 from tests.support.shipped_coaching_types import stored_name_lines
@@ -105,9 +105,11 @@ def test_a_level_is_concluded_by_the_early_check_the_skill_check_and_the_level_c
     assert not set(level.concluders) & {"intake", "learning:level_check"}
 
 
-def test_the_stage_is_one_of_the_hosts_modes_for_a_learning_project():
-    modes = {name for name, mode in MODES.items() if mode.type is ContourType.LEARNING}
-    assert set(V.attribute("learning:stage").fields[0].values) == modes
+def test_the_stage_is_one_of_the_modes_a_learning_project_is_kept_in_and_never_one_of_the_run_alone():
+    kept = {name for name, mode in PROJECT_MODES.items() if mode.type is ContourType.LEARNING}
+    stages = set(V.attribute("learning:stage").fields[0].values)
+    assert stages == kept
+    assert {name for name, mode in MODES.items() if mode.type is ContourType.LEARNING} - stages == {"learning-assessment"}
 
 
 def test_a_lesson_is_between_ten_minutes_and_four_hours_long():
@@ -270,7 +272,14 @@ def test_the_start_asks_the_week_the_length_and_the_language_and_the_intake_what
         ("entries", "learning:item_label", None)] + [
         ("attribute", "learning:level", s) for s in skills] + [
         ("attribute", "learning:first_language", None)] + [
-        ("evidence", "learning:sample", s) for s in skills if s != "listening"]                  # left for later (§5.6.1)
+        ("evidence", "learning:sample", s) for s in skills if s != "listening"] + [              # left for later (§5.6.1)
+        ("evidence", "learning:can_do_attempt", "reading"), ("evidence", "learning:can_do_attempt", "writing"),
+        ("evidence", "learning:call_result", None)]
+    # What the learner has to have done before the intake ends, and the belief that closes a skill short of it.
+    assert [(item.name, item.key, item.count, item.held) for item in LEARNING.steps.use("intake").checklist if item.held] == [
+        ("learning:can_do_attempt", "reading", 5, Held("learning:level", "reading")),
+        ("learning:can_do_attempt", "writing", 3, Held("learning:level", "writing")),
+        ("learning:call_result", None, 3, Held("learning:level", "speaking"))]
     assert {use.step for use in LEARNING.steps.uses if use.checklist} == {"start", "intake"}
 
 
@@ -322,7 +331,9 @@ def test_a_name_in_two_namespaces_has_one_meaning():
 def test_the_milestones_and_what_each_checks():
     assert {m.id: m.checks for m in LEARNING.steps.milestones} == {
         steps.NEXT_LEVEL: "programme_plan", steps.RE_AIM: "unit_plan"}
-    assert LEARNING.steps.milestones_off == () and LEARNING.steps.intake_complete == "intake_complete"
+    assert LEARNING.steps.milestones_off == ()
+    # One meeting of several held is a fact the course still keeps, and no exit of the intake.
+    assert LEARNING.steps.intake_complete is None and steps.INTAKE_COMPLETE in {f.name for f in V.type_facts}
 
 
 def test_its_runs_are_a_room_of_their_own_from_the_declaration_to_the_run():

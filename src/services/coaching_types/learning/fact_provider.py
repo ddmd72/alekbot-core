@@ -8,7 +8,7 @@ pack, so a run's start costs the same in the first week and in the third year.
 | `words_due` | how many are due, all of them |
 | `word_ids_due` | today's round, by id, most overdue first (`word_lists.words_today`) |
 | `words_stuck` | the words that keep failing although reviewed |
-| `intake_complete` | the intake's trial lesson was held (`steps.intake_complete`); left out when the facts do not tell |
+| `intake_complete` | a meeting of the intake was held to its end (`steps.intake_complete`); left out when the facts do not tell |
 
 `smaller` is the lighter round for a learner who has been quiet: one word (`word_lists.py`). The facts are the same for the same records and day.
 A course with no words file yet has no words due. A failed read raises: the kernel then says the facts were not

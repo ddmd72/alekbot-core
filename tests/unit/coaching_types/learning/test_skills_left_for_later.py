@@ -8,6 +8,7 @@ import pytest
 
 from src.domain.coaching.anchors import Anchor, Anchors
 from src.domain.coaching_types.learning import strands
+from src.domain.coaching_types.learning.steps import CALLS_READ, READING_TASKS, WRITING_TASKS
 from src.domain.coaching_types.learning.vocabulary import ASKED_SKILLS, LATER_SKILLS, SKILLS
 from src.adapters.filesystem_skill_loader import SYSTEM_SKILLS_ROOT
 from tests.support.coaching_store_kit import at
@@ -74,6 +75,9 @@ async def test_the_intake_is_not_over_while_listening_has_neither_a_level_nor_no
     turn = await course.turn()
     await course.wrote(turn.coaching("intake", item("set", attribute="learning:first_language", fields={"value": "other"}), *TOLD, *(
         item("set", attribute="learning:level", key=skill, fields={"value": "A1"}) for skill in ASKED_SKILLS)))
+    await course.tried("reading", READING_TASKS)
+    await course.tried("writing", WRITING_TASKS)
+    await course.called(CALLS_READ)                                             # nothing but listening holds the end
     over = item("set", attribute="bound_for", value="goals")
     refused = await turn.coaching("intake", over)
     assert refused.failed and "learning:level:listening" in refused.result_str

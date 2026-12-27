@@ -9,7 +9,8 @@ from src.composition.coaching_setup import learning_call_course, learning_course
 from src.domain.call_local_tool import serve
 from src.domain.coaching.registry import CoachingRegistry
 from src.domain.coaching.api import SittingLine
-from src.domain.coaching_types.learning.call_course import INTAKE_TASK, UNIT_TASK, WAITING_TALK, CallCourse, call_course
+from src.domain.coaching_types.learning.call_course import (INTAKE_TASKS, UNIT_TASK, WAITING_TALK, CallCourse,
+                                                                  call_course)
 from src.domain.coaching_types.learning.call_word_lists import course_tools, next_about
 from src.domain.coaching_types.learning.kept_call import TASK_MAX, CallTask
 from src.domain.coaching_types.learning.tutor_call_block import COURSE_WISHES_MAX, render_course_block
@@ -66,11 +67,25 @@ def test_no_task_is_cut_inside_a_word():
     meeting = value("s1", "situations", {"text": long}, key="s1")
     talk = call_course(facts(value("v1", "bound_for", {"value": "unit_plan"}), meeting), True, None, (), ()).task
     unit = call_course(facts(), True, None, (), (), spent=({"what": long}, ())).task
-    intake = call_course(facts(value("v1", "bound_for", {"value": "intake"}), meeting), True, None, (), ()).task
+    intake = call_course(facts(value("v1", "bound_for", {"value": "intake"}), meeting), True, None, (), (), intake_calls=1).task
     assert _whole_words(talk.text, f"{WAITING_TALK}a role play of a situation of theirs. The situation: {long}")
     assert _whole_words(unit.text, UNIT_TASK + long)
-    assert _whole_words(intake.text, f"{INTAKE_TASK} The situation: {long}")
+    before, after = INTAKE_TASKS[1].split("{refused}")
+    before += ("2. They hold to what they need when it is refused. You are the other side of this situation of theirs, and you "
+               "object once, with a reason: ")
+    assert intake.text.startswith(before) and intake.text.endswith(after)               # the task's own words all stand
+    assert _whole_words(intake.text[len(before):-len(after)], long)
     assert all(TASK_MAX - 15 < len(task.text) <= TASK_MAX for task in (talk, unit, intake))
+
+
+def test_each_task_of_the_intake_keeps_its_end_with_a_long_entry_of_theirs_in_it():
+    said = ("toy " * 75).strip() + "."                                           # 300 characters
+    assert len(said) == 300
+    held = facts(value("v1", "bound_for", {"value": "intake"}), value("s1", "situations", {"text": said}, key="s1"),
+                 value("i1", "interests", {"text": said}, key="i1"))
+    texts = [call_course(held, True, None, (), (), intake_calls=n).task.text for n in range(len(INTAKE_TASKS))]
+    assert [n for n, text in enumerate(texts) if said in text] == [1, 2]
+    assert all(text.endswith(task[-60:]) and len(text) < TASK_MAX for text, task in zip(texts, INTAKE_TASKS))
 
 
 def test_the_languages_go_by_their_names_and_the_open_wishes_together():

@@ -4,9 +4,9 @@ A type's own steps (a check kind, a sub-step inside a kernel step, or a decision
 run by, what it concludes, its role, whether it takes the phase and how its result maps to `check_progress`; the
 kernel milestones it turns off and its own milestones (a `when` predicate named by data, what is checked, the checker
 input by attribute key); a checker input for each kernel milestone it keeps; its client waits (a step, and the
-evidence kind whose arrival ends it); the intake-complete fact, with what the summary calls it. Per step it runs (each kernel step and each of its
-own): its `skill` (a system skill scoped to the type, or `common`), a type step's exit write, and an optional
-checklist (§5.3.7). Validated at startup as the one step list (`validation.py`).
+evidence kind whose arrival ends it); the intake-complete fact. Per step it runs (each kernel step and each of its
+own): its `skill` (a system skill scoped to the type, or `common`), a type step's exit write, an optional
+checklist (§5.3.7), and what rests while the programme is bound for it (`Rests`). Validated at startup as the one step list (`validation.py`).
 
 This module holds the frozen shapes of one extension point, waiving the one-public-class rule (RFC §4.1).
 """
@@ -55,15 +55,37 @@ class ChecklistKind(str, Enum):
 
 
 @dataclass(frozen=True)
+class Held:
+    """That a step does not end without an `EVIDENCE` item's `count`. What the client cannot or will not show must not hold
+    them for ever, so the belief the evidence is for (`attribute`, `key`) closes the item when it is written on a later day
+    than the last thing any held item counted: a value where anything they showed of it is on record, `not_shown` always."""
+
+    attribute: str
+    key: Optional[str] = None
+
+
+@dataclass(frozen=True)
 class ChecklistItem:
-    """One thing a step gathers. `words` say it plainly where the stored name would not: what a `TOLD` item is (required),
-    or until when an `ATTRIBUTE` stays open."""
+    """One thing a step gathers. `words` say it plainly where the stored name would not: what a `TOLD` or a held item is
+    (required), or until when an `ATTRIBUTE` stays open. `held`: of an `EVIDENCE` item of `intake` alone."""
 
     kind: ChecklistKind
     name: str
     key: Optional[str] = None
     count: int = 1
     words: str = ""
+    held: Optional[Held] = None
+
+
+@dataclass(frozen=True)
+class Rests:
+    """What of the type's own is left out while the programme is bound for a step, since it would call for work the step is
+    not there for: `sections`, the ids of summary sections, and, with `practice`, the practice of the day's message. That
+    text stands in its place on a day that speaks without it (an invitation, a question, a welcome, a comeback); on any other it
+    says nothing."""
+
+    sections: Tuple[str, ...] = ()
+    practice: str = ""
 
 
 @dataclass(frozen=True)
@@ -72,6 +94,7 @@ class StepUse:
     skill: str
     exit_write: Optional[ExitWrite] = None
     checklist: Tuple[ChecklistItem, ...] = ()
+    rests: Rests = Rests()
 
 
 @dataclass(frozen=True)
@@ -97,7 +120,6 @@ class StepsSpec:
     checker_inputs: Mapping[str, Tuple[str, ...]] = field(default_factory=dict)   # kernel milestone -> attributes
     client_waits: Tuple[ClientWait, ...] = ()
     intake_complete: Optional[str] = None       # a type fact
-    intake_complete_words: str = ""             # what it says, in the summary's words; its name when empty
 
     def use(self, step: str) -> Optional[StepUse]:
         return next((u for u in self.uses if u.step == step), None)

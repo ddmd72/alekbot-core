@@ -2,7 +2,8 @@
 records on every run of a coaching project and never stored. Pure: stdlib and domain.
 
 What it holds, by run kind (the kernel's sections; a type's sections follow, each within its byte budget):
-- **chat**: the anchor lines first (an open sitting of a `held` box, then each step at work that has a skill: whether
+- **chat**: the anchor lines first (an open sitting of a `held` box, by the box's text, but one of the intake by the
+  intake's own, which its step's line names already; then each step at work that has a skill: whether
   its text is in this generation, from the skill names the host saw; while a pause or an end covers the day the steps
   wait, and one line naming the state, its span and the write that ends it stands for theirs), one sentence on how to
   read what follows, the re-run note on a turn's later attempt, the failed line while the plan check in force failed or
@@ -48,7 +49,7 @@ request whole or by its id alone.
 `client/now.md` renders the same sections uncut (`uncut`), a type's own as `SummarySection.whole` gives it.
 
 **Bounds** (§5.3.4, §5.3.7 item 5). The summary stays under `SUMMARY_MAX` (6,000) characters, a step's progress
-section at most `PROGRESS_MAX` (800). The anchor lines, the header, the line at hand, a
+section at most `PROGRESS_MAX` (1,000). The anchor lines, the header, the line at hand, a
 sitting's plan and how it stands, today, the ids, the policies and the skipped count are never cut. Every other section
 (the re-run note, each progress section, the open re-plan triggers, each strand, the type's sections) is cut by the type sections' rule, in order: at its own budget (`*_MAX`, here and in
 `strands.py`; a type section's bytes from `views`) or at the room the summary has left, whichever is smaller; a cut section keeps the lines that fit and ends with one line saying so, `client/now.md` holds it
@@ -73,8 +74,9 @@ from .check_run import overdue
 from .descriptor import TypeDescriptor
 from .extension.views import SummarySection
 from .facts import Facts
-from .names import (AVAILABILITY, BOUND_FOR, COMMON_TEXT, DIRECTION, GOALS, PLAN, PLAN_CHECK, PLATEAU,
-                    PROGRAMME_PLAN, REPLAN_TRIGGER, RETURN_ENTRY, REVIEW, UNCHECKED, UNIT, UNIT_END, UNIT_PLAN,
+from .held_evidence import HeldRead
+from .names import (AVAILABILITY, BOUND_FOR, COMMON_TEXT, DIRECTION, GOALS, INTAKE, PLAN, PLAN_CHECK, PLATEAU,
+                    PROGRAMME_PLAN, REPLAN_TRIGGER, RETURN_ENTRY, REVIEW, TRIAL_LINE, UNCHECKED, UNIT, UNIT_END, UNIT_PLAN,
                     UNIT_PLAN_ATTR, WEEKDAYS, EntryStatus)
 from .plan_check import CheckState
 from .plan_due import PlanDue, plan_due
@@ -82,14 +84,14 @@ from .records import EvidenceRecord, SittingRecord
 from .run_kind import RunKind
 from .sitting_day import SITTINGS_PART, agreed_on
 from .status import programme_status, status_span
-from .step_at_work import ProgressState, progress, step_exit, steps_at_work
+from .step_at_work import ProgressState, progress, rests_now, step_exit, steps_at_work
 from .still_to_tell import still_to_tell
 from .value_words import quoted, value_words, whole_words
 from .switches import TEXT
 
 # Bounds (§5.3.4, §5.3.7 item 5), in characters except a type section's own (bytes, §5.3.4).
 SUMMARY_MAX = 6000                  # the whole summary stays under this
-PROGRESS_MAX = 800                  # one step's progress section
+PROGRESS_MAX = 1000                 # one step's progress section
 TRIGGERS_MAX = 600
 RERUN_MAX = 400
 TELL_MAX = 900
@@ -111,6 +113,7 @@ class SummaryInput:
     epoch: Optional[str] = None                         # the current epoch (intake's window)
     evidence: Tuple[EvidenceRecord, ...] = ()           # the progress window's evidence
     empty: Tuple[str, ...] = ()                         # the attributes of its `entries` items that hold nothing yet
+    held: HeldRead = HeldRead()                         # what the held items of its checklist are counted over
     skill_names: Tuple[str, ...] = ()                   # the skill bodies visible in this generation
     skipped: int = 0
     recorded: Tuple[str, ...] = ()                      # what an earlier attempt of this turn recorded
@@ -154,7 +157,11 @@ def _anchor_lines(inp: SummaryInput, steps: Tuple[str, ...]) -> List[AnchorShown
     for sitting in inp.open_sittings:
         box = next((b for b in inp.descriptor.boxes if b.id == sitting.box), None)
         if box is not None and box.held and box.texts:
-            shown.append(AnchorShown(f"box:{box.id}", box.texts[0], box.texts[0] in inp.skill_names))
+            own = _own_text(inp, INTAKE) if sitting.line == TRIAL_LINE else ""      # the box's text runs a line of a plan
+            if not own:
+                shown.append(AnchorShown(f"box:{box.id}", box.texts[0], box.texts[0] in inp.skill_names))
+            elif own not in {_own_text(inp, step) for step in steps}:
+                shown.append(AnchorShown(f"box:{box.id}", own, own in inp.skill_names))
     for step in steps:
         skill = _own_text(inp, step)
         if skill:
@@ -240,23 +247,24 @@ def _check_failed(inp: SummaryInput) -> str:
 
 def _progress_lines(inp: SummaryInput, step: str) -> List[str]:
     since = step_exit(inp.facts.anchors, step, inp.descriptor)
-    items = progress(step, inp.descriptor, inp.facts, inp.epoch, inp.evidence, since, inp.empty)
+    items = progress(step, inp.descriptor, inp.facts, inp.epoch, inp.evidence, since, inp.empty, inp.held)
     row = _check_row(inp.check) if step == PLAN_CHECK else []
     if not items and not row:
         return []
     lines = [texts.progress_header(step, step == "intake"), *row]
     untold = [(item.name, item.words) for item in items if item.state is ProgressState.UNTOLD]
     lines += [texts.progress_untold(untold)] if untold else []
+    counts = [item.words for item in items if item.state is ProgressState.COUNTED]
+    lines += [texts.progress_counted(counts)] if counts else []
     said = {item.shown_by for item in items}                # evidence the line of its belief speaks of already
     for item in items:
-        if item.name in said:
+        if item.name in said or item.state is ProgressState.COUNTED:       # the latter are said above, on one line
             continue
         if item.exit and item.name == "placed beliefs":
             lines.append(texts.progress_exit_beliefs(item.state is ProgressState.YES))
         elif item.exit:
             words = {ProgressState.YES: texts.YES, ProgressState.NO: texts.NO}.get(item.state, texts.NOT_COMPUTED)
-            lines.append(texts.progress_exit_words(item.words, words) if item.words else
-                         texts.progress_exit_fact(item.name, words))
+            lines.append(texts.progress_exit_fact(item.name, words))
         elif item.state is ProgressState.UNTOLD:            # said above, all of them on one line
             continue
         elif item.state is ProgressState.DONE:
@@ -369,7 +377,10 @@ def _cut(block: _Block, limit: int) -> List[str]:
 def _type_blocks(inp: SummaryInput, kind: RunKind, uncut: bool,
                  sections: Optional[Iterable[SummarySection]] = None) -> List[_Block]:
     blocks = []
+    rests = rests_now(inp.descriptor, inp.facts).sections
     for section in inp.descriptor.views.sections if sections is None else sections:
+        if section.id in rests:
+            continue
         render = section.whole if uncut and section.whole is not None else section.render
         text = render(inp.facts, kind.value).strip()
         if text:

@@ -79,7 +79,7 @@ SHIPPED_MOMENTS = (
     "unfamiliar-field",
     "watch-missed_by_owner-message_for_area-topic",
     # the learning type's cards whose moment code counts
-    "check-came-out-worse_by_code-signal_for_learning",
+    "check-came-out-worse_by_code-signal_for_learning-or-learning-assessment",
     "choosing-the-last-task_by_code-signal_for_learning",
     "choosing-the-theme_by_code-signal_for_learning",
     "daily-words-in-a-new-dress_by_code-signal_for_learning",
@@ -97,12 +97,12 @@ SHIPPED_MOMENTS = (
     "looking-back-together_by_code-signal_for_learning",
     "main-thing-untried_by_lesson-state_for_learning",
     "message-lands-in-unfinished-talk_by_day-message_for_learning",
-    "mistake-only-in-the-transcript_by_code-signal_for_learning",
+    "mistake-only-in-the-transcript_by_code-signal_for_learning-or-learning-assessment",
     "more-plan-than-lesson_by_lesson-state_for_learning",
     "needs-less-help-than-before_by_code-signal_for_learning",
     "new-form-begins_by_code-signal_for_learning",
     "new-words-begin_by_code-signal_for_learning",
-    "no-gain-for-weeks_by_code-signal_for_learning",
+    "no-gain-for-weeks_by_code-signal_for_learning-or-learning-assessment",
     "nothing-due-today_by_code-signal_for_learning",
     "now-right-now-wrong_by_code-signal_for_learning",
     "nudge-unanswered_by_code-signal_for_learning",
@@ -116,7 +116,7 @@ SHIPPED_MOMENTS = (
     "shown-and-not-needed_by_lesson-state_for_learning",
     "sound-stays-wrong_by_code-signal_for_learning",
     "stuck-at-getting-by_by_code-signal_for_learning",
-    "time-to-judge_by_code-signal_for_learning",
+    "time-to-judge_by_code-signal_for_learning-or-learning-assessment",
     "unit-managed_by_code-signal_for_learning",
     "unit-opens_by_code-signal_for_learning",
     "unit-task-failed_by_code-signal_for_learning",
@@ -172,22 +172,31 @@ LISTED_MOMENTS = {
 UNFINISHED_TALK = "message-lands-in-unfinished-talk_by_day-message_for_learning"
 OF_THE_DAY = {UNFINISHED_TALK, *(f"{kind}_by_code-signal_for_learning" for kind in (
     "nudge-unanswered", "daily-words-in-a-new-dress", "nothing-due-today", "lesson-offer"))}
+# How the name of a card goes on that serves an assessment too, and those of the learner's message that do.
+ALSO = "-or-learning-assessment"
+SAID_IN_ASSESSMENT = frozenset("""
+    freezes-at-the-samples asks-if-right-during-a-check does-not-want-to-be-tested first-message
+    started-before says-and-shows-differ goal-too-vague asks-their-level outside-result-differs puts-off-speaking
+    spoke-a-lot-meanwhile sudden-leap unclear-meaning misread part-left-out went-round ready-made-phrase
+    right-where-two-answers-were-possible answers-by-voice slips-of-typing-and-accents broke-down-on-something-harder
+    claims-more-than-shown placed-wrong
+""".split())
 SHIPPED_EVENTS = (
     "events/worker-result.md", "events/specialist-answer.md", "events/after-fold.md",
     # the run-start event cards (owner 2026-12-07)
     "events/project-opened.md", "events/owner-returns.md", "events/many-items.md",
     # Learning's own, one for each run a course starts for one moment
-    "events/week-of-silence_for_learning.md", "events/long-pause-note_for_learning.md",
-    "events/the-agreed-day-back_for_learning.md", "events/call-report-in_for_learning.md",
+    "events/week-of-silence_for_learning-or-learning-assessment.md", "events/long-pause-note_for_learning-or-learning-assessment.md",
+    "events/the-agreed-day-back_for_learning-or-learning-assessment.md", "events/call-report-in_for_learning-or-learning-assessment.md",
 )
 
 
 def _shipped_lists():
     """The list of each listed card the shipped tree must hold: file path -> list. Learning's cards that no message of the
     learner's names stand in `SHIPPED_MOMENTS` by name, and each names `lesson`, but for `UNFINISHED_TALK`."""
-    said = {f"moments/{name}_by_owner-message_for_learning.md": card_list
+    said = {f"moments/{name}_by_owner-message_for_learning{ALSO if name in SAID_IN_ASSESSMENT else ''}.md": card_list
             for card_list, names in LISTED_MOMENTS.items() for name in names.split()}
-    lesson = {f"moments/{name}.md": "lesson" for name in SHIPPED_MOMENTS if name.endswith("_for_learning")
+    lesson = {f"moments/{name}.md": "lesson" for name in SHIPPED_MOMENTS if name.removesuffix(ALSO).endswith("_for_learning")
               and name != UNFINISHED_TALK}
     return {**said, **lesson}
 
@@ -248,7 +257,7 @@ def test_the_shipped_tree_holds_exactly_its_moments_and_events_each_in_the_card_
         # Title (the listed cards but those of the day), then When, then Rank (moments), then List (the listed cards, each its own), then Added
         # (the added cards, named in a test of their own), blank. A card that only a ranking by titles reaches may have no Rank.
         head = lines.index("")
-        by_title_alone = path in lists and path.endswith(("_by_owner-message_for_learning.md", "_by_lesson-state_for_learning.md"))
+        by_title_alone = path in lists and path.replace(ALSO, "").endswith(("_by_owner-message_for_learning.md", "_by_lesson-state_for_learning.md"))
         ranked = path.startswith("moments/") and (not by_title_alone or lines[2].startswith("Rank: "))
         assert [line.split(": ")[0] for line in lines[:head]] == [
             *(["Title"] if path in lists and path[len("moments/"):-len(".md")] not in OF_THE_DAY else []), "When", *(["Rank"] if ranked else []), *(["List"] if path in lists else []),
@@ -312,7 +321,7 @@ def test_a_learning_slice_serves_its_own_event_texts_without_a_managers_and_a_go
 def test_every_shipped_learning_card_but_the_days_has_a_title_and_names_the_list_of_what_it_is_about():
     from src.domain.moment_playbook import MOMENT_LISTS, load_moment_playbook
     files, _ = load_moment_files(MOMENT_PLAYBOOK_PACKAGE_ROOT)
-    learning = [m for m in load_moment_playbook(files).tables["moments"] if m.tag.endswith("_for_learning")]
+    learning = [m for m in load_moment_playbook(files).tables["moments"] if m.tag.removesuffix(ALSO).endswith("_for_learning")]
     listed = [m for m in learning if m.card_list is not None]
     assert {m.card_list for m in listed} == set(MOMENT_LISTS)
     # Every card has its list, and what is not told by the learner's message is about where the lesson and the course stand.
@@ -350,7 +359,7 @@ def test_the_cards_of_where_the_lesson_and_the_course_stand_name_the_list_placed
     files, _ = load_moment_files(MOMENT_PLAYBOOK_PACKAGE_ROOT)
     moments = load_moment_playbook(files).tables["moments"]
     lesson = [m for m in moments if m.card_list == "lesson"]
-    assert all(m.tag.endswith("_for_learning") for m in lesson)
+    assert all(m.tag.removesuffix(ALSO).endswith("_for_learning") for m in lesson)
     assert Counter(value for m in lesson for value in m.name.input.values) == {
         "code-signal": 35, "lesson-state": 8, "owner-message": len(LISTED_MOMENTS["lesson"].split())}
     assert {m.tag for m in moments if m.name.input.values == {"code-signal"}} <= {m.tag for m in lesson}
@@ -361,6 +370,6 @@ def test_the_shipped_added_cards_and_what_the_bot_is_told_of_each():
     from src.domain.moment_playbook import load_moment_playbook as parse
     files, updated = load_moment_files(MOMENT_PLAYBOOK_PACKAGE_ROOT)
     added = {m.tag: (m.card_list, m.added) for m in parse(files).tables["moments"] if m.added is not None}
-    assert added == {"slips-of-typing-and-accents_by_owner-message_for_learning": ("answer", "There were typing slips.")}
+    assert added == {"slips-of-typing-and-accents_by_owner-message_for_learning-or-learning-assessment": ("answer", "There were typing slips.")}
     assert not [f.path for f in moment_tree(files, updated).files.values()
                 if any(line.startswith(("Title:", "Added:")) for line in f.text.splitlines())]

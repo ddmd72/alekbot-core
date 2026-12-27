@@ -97,10 +97,10 @@ def test_who_ended_it_is_said(closer, said):
     assert f"; {said};" in _told(replace(lesson(DAY), closed_by=closer))[0]
 
 
-def test_a_call_has_no_messages_and_a_trial_no_line():
+def test_a_call_has_no_messages_and_a_meeting_of_the_intake_no_line():
     call, trial = replace(lesson(DAY), origin=SENT_CALL_ORIGIN, messages=5), replace(lesson(DAY, "trial"), messages=4)
     assert "u1:l1: new phrases: 0; " in _told(call)[0] and "messages" not in _told(call)[0]        # those 5 are not the chat's
-    assert ", the trial lesson: 4 messages of theirs; " in _told(trial)[0]
+    assert ", a meeting of the intake: 4 messages of theirs; " in _told(trial)[0]
 
 
 def test_a_record_code_alone_kept_is_no_lesson_and_only_the_last_three_are_shown():

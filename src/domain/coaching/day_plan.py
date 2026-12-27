@@ -95,6 +95,11 @@ class DayPlan:
     def invites(self) -> bool:
         return DayLine.SITTING_OFFER in self.lines
 
+    @property
+    def speaks(self) -> bool:
+        """Whether the day has something to say with no practice in it: a line of its own, or a row that is a greeting."""
+        return bool(self.lines) or self.row in (DayRow.WELCOME, DayRow.COMEBACK)
+
 
 def _welcome(facts: Facts) -> bool:
     day = facts.day

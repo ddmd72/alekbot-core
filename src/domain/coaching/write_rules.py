@@ -33,7 +33,8 @@ domain. The write service (`src/services/coaching/write_service.py`) applies the
 - **The end of the acquaintance** (§5.3.7 item 6): a plan rests on what `start` and `intake` gathered, and once a step is
   over nothing shows what it left out, so the write that leaves either (`bound_for` to another step) is refused while
   its checklist lacks what `held_at_end` names. An attribute item needs a value: in `start` any in force; in `intake`, whose attribute items are the beliefs it places, one or `not_shown` of this intake (a belief merged by standing counts
-  in the current epoch, any other after intake's last exit write). An item of `told` needs a value or an entry that
+  in the current epoch, any other after intake's last exit write). A held
+  item of evidence needs its count, or what stands in for it (`held_evidence.py`). An item of `told` needs a value or an entry that
   stands, whenever it was written, so a second intake is held to its own beliefs alone. **Who leaves a step**
   (`ending_steps`): the intake, whichever step moves a course that stands in it; both, `start` where it goes past an
   intake never held; and the start too, an intake that binds a course bound for nothing yet. That the client would rather
@@ -52,7 +53,7 @@ Public interface:
     is_code_read(attribute), is_correction(why), same_day_record(doc, key, step, day)
     first_outcome(attribute, held, given), completes_pause(attribute, held, given), after_check(attribute, doc, step)
     placed_beliefs(descriptor), is_told(values), ending_steps(step, to, held, ended), held_at_end(descriptor, step)
-    unplaced(items, doc_of, attribute_of, epoch, since)
+    unplaced(items, doc_of, attribute_of, epoch, since, held)
     normalised(value), topic_slug(topic), cut(text, limit), line_ids(for_, outline)
 """
 from __future__ import annotations
@@ -70,6 +71,7 @@ from .descriptor import TypeDescriptor
 from .extension.steps import ChecklistItem, ChecklistKind
 from .extension.vocabulary import (FROM_BREAK_KINDS, FROM_FRAMES, FROM_SETTINGS, FROM_STEPS, FROM_UNIT_KINDS,
                                    Attribute, FieldKind, FieldSpec, KeyKind, MergeRule, field_problems)
+from .held_evidence import HeldStand
 from .id_list import IDS_NAMED, closest, id_list
 from .kernel_vocabulary import KERNEL_VOCABULARY
 from .names import (BOUND_FOR, INTAKE, KERNEL_STEPS, PAUSES, PHASE, PLAN_CHECK, PLAN_CHECK_ATTR, PROGRAMME_PLAN,
@@ -329,16 +331,21 @@ def held_at_end(descriptor: TypeDescriptor, step: str) -> Tuple[ChecklistItem, .
     """What `step` does not end without (module docstring); () for every step but the first two."""
     use = descriptor.steps.use(step) if step in (START, INTAKE) else None
     return tuple(item for item in (use.checklist if use else ())
-                 if item.kind in (ChecklistKind.ATTRIBUTE, ChecklistKind.TOLD))
+                 if item.kind in (ChecklistKind.ATTRIBUTE, ChecklistKind.TOLD) or item.held is not None)
 
 
 def unplaced(items: Sequence[ChecklistItem], doc_of: Callable[[ChecklistItem], Optional[ProjectionDoc]],
              attribute_of: Callable[[str], Optional[Attribute]], epoch: Optional[str],
-             since: Optional[Anchor]) -> Tuple[str, ...]:
-    """The items `held_at_end` names that the record does not hold yet (module docstring), by name; `since`: the last end
-    of an intake, None in a step whose values count whenever they were written."""
+             since: Optional[Anchor], held: Iterable[HeldStand] = ()) -> Tuple[str, ...]:
+    """The items `held_at_end` names that the record does not hold yet (module docstring), by name, one of evidence by how it
+    stands; `since`: the last end of an intake, None in a step whose values count whenever they were written; `held`: how
+    the items of evidence stand."""
     missing = []
+    stands = {stand.item: stand for stand in held}
     for item in items:
+        if item.held is not None:
+            missing.extend([] if stands[item].met else [stands[item].words])
+            continue
         attribute = attribute_of(item.name)
         doc = doc_of(item)
         if attribute is None or doc is None:

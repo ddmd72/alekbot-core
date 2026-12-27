@@ -7,7 +7,8 @@ keys a checklist names), the record-kind exits, the newest evidence per kind, th
 the client day's are `Facts.sittings`; the pause spans from `pauses`; the type facts
 from the type's provider (`TypeServices.facts`, checked by `type_facts_problems`; a failure or a refused answer marks
 `type_facts` unread, which renders "not computed"); while a unit is in progress, the unit plan in force (its versions
-of that unit) for the next line; while intake is at work, the epochs, for the current one; and, for the progress
+of that unit) for the next line; while intake is at work, the epochs, for the current one, and the log of the beliefs that stand in for its
+held evidence (`held_reads.py`); and, for the progress
 section, the evidence of the checklists' kinds since the earliest window of a step at work, and one entry of each
 attribute its checklist asks for any of (`ChecklistKind.ENTRIES`); while a plan check is in
 force (P14) and its checked plan not in force since, its findings (`records_on(plan_finding)` from the check's own
@@ -57,10 +58,12 @@ from ...domain.coaching.sitting_day import can_invite, missed_days
 from ...domain.coaching.standing import PointsRead, Standing
 from ...domain.coaching.strands import state_reads
 from ...domain.coaching.step_at_work import step_exit, steps_at_work
+from ...domain.coaching.held_evidence import held_kinds
 from ...domain.coaching.summary import SummaryInput
 from ...domain.coaching.switches import Switches
 from ...ports.coaching_store_port import CoachingStorePort
 from ...utils.logger import logger
+from .held_reads import latest_epoch, read_held
 from .next_line import UnitLines, unit_lines
 from .page_reads import read_state
 
@@ -164,13 +167,15 @@ class ProgrammeReader:
         bound = facts.value(BOUND_FOR)
         at_work = steps_at_work(facts.anchors, facts.latest_evidence.values(),
                                 str(bound.fields.get("value")) if bound else None, d)
-        epoch = await self._epoch(user_id, slug, floor) if INTAKE in at_work else None
-        evidence = await self._window_evidence(user_id, slug, d, facts, at_work, floor)
+        epoch = await latest_epoch(self._store, user_id, slug, floor) if INTAKE in at_work else None
+        evidence = await self._window_evidence(user_id, slug, d, facts, at_work, floor, epoch)
+        intake = d.steps.use(INTAKE)
+        held = await read_held(self._store, user_id, slug, intake.checklist if intake is not None else (), d, epoch, evidence)
         empty = [name for name in dict.fromkeys(self._wanted(d, at_work, ChecklistKind.ENTRIES))
                  if not (await self._store.values_by_key(user_id, slug, name, 1)).records]
         return SummaryInput(descriptor=d, switches=entry.switches, facts=facts, open_sittings=open_sittings,
-                            next_line=unit.line, unit_in_progress=unit.in_progress, epoch=epoch, evidence=evidence,
-                            empty=tuple(empty), skipped=read.skipped, check=check)
+                            next_line=unit.line, unit_in_progress=unit.in_progress, epoch=epoch.envelope.id if epoch is not None else None,
+                            evidence=evidence, held=held, empty=tuple(empty), skipped=read.skipped, check=check)
 
     # ------------------------------------------------------------------------- the parts
 
@@ -269,28 +274,26 @@ class ProgrammeReader:
         return check_state(doc, findings, [answers.docs[DocName(FINDING, i)] for i in ids
                                            if DocName(FINDING, i) in answers.docs]), None
 
-    async def _epoch(self, user_id: str, slug: str, floor: date) -> Optional[str]:
-        epochs = [r for r in (await self._store.records_on(user_id, slug, RecordKind.EPOCH, floor)).records
-                  if isinstance(r, EpochRecord)]
-        latest = max(epochs, key=lambda r: (r.envelope.on, r.envelope.at), default=None)
-        return latest.envelope.id if latest is not None else None
-
     @staticmethod
     def _wanted(d: TypeDescriptor, steps: Tuple[str, ...], kind: ChecklistKind) -> List[str]:
         """What the checklists of `steps` ask for of `kind`, by name."""
         return [i.name for use in map(d.steps.use, steps) for i in (use.checklist if use else ()) if i.kind is kind]
 
     async def _window_evidence(self, user_id: str, slug: str, d: TypeDescriptor, facts: Facts,
-                               at_work: Tuple[str, ...], floor: date) -> Tuple[EvidenceRecord, ...]:
+                               at_work: Tuple[str, ...], floor: date,
+                               epoch: Optional[EpochRecord]) -> Tuple[EvidenceRecord, ...]:
+        """An intake's window is its epoch: its stay is written as its exit is (`bound_for`), so that write opens none."""
         kinds: List[str] = []
         since = None
         for step in at_work:
-            wanted = self._wanted(d, (step,), ChecklistKind.EVIDENCE)
+            use = d.steps.use(step)
+            wanted = [*self._wanted(d, (step,), ChecklistKind.EVIDENCE), *held_kinds(use.checklist if use is not None else (), d)]
             if not wanted:
                 continue
             kinds.extend(k for k in wanted if k not in kinds)
             exit_ = step_exit(facts.anchors, step, d)
             day = exit_.on if exit_ is not None else floor
+            day = min(day, epoch.envelope.on) if step == INTAKE and epoch is not None else day
             since = day if since is None or day < since else since
         if not kinds or since is None:
             return ()

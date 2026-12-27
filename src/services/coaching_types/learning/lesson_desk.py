@@ -18,7 +18,7 @@ the kernel's, `line_rule.py` and `sittings.py`, over what `lesson_rule.py` decla
 | `report`, today | written whole, closed | closed by the tutor | judged again with what is given | written whole |
 | `report`, a line named | that line's lesson of the day, as the rows here say; when the day had none of it, written whole beside what the day had | the open one's: closed by the tutor; another: as with none, and says which lesson is still open | as with none | as with none |
 | `report`, a day before | that day's lesson (of the line named) judged again with what is given, or, when it had none, written whole; asks for the line once a later lesson or a new plan may have moved the course | the same | the same | the same |
-| a phrase added for a lesson | opens one (`fallback`) on the line `open` would take, the phrase on it | the phrase goes on it | the phrase goes on it, judged again | the phrase is kept, on no lesson, unless one was held today |
+| a phrase added for a lesson | opens one (`fallback`) on the line `open` would take, the phrase on it; in the intake none: the phrase is kept, on no lesson | the phrase goes on it | the phrase goes on it, judged again | the phrase is kept, on no lesson, unless one was held today |
 | a word added with no block | the word is kept, on no lesson | the word goes on it: one that mends a mistake carries no block | as with none | as with none |
 | the sheet of a lesson of today | as a phrase, then closed by the sheet | closed by the sheet, which says nothing of the line | changes nothing | changes nothing |
 | the sheet of an earlier lesson | changes nothing | changes nothing | changes nothing | changes nothing |
@@ -625,10 +625,13 @@ class LessonDesk:
         return texts.phrase_opened(_name(opened.line))
 
     async def _fallback(self, standing: SittingStanding) -> SittingRecord:
-        """A lesson nobody opened, on the line `open` would take."""
+        """A lesson nobody opened, on the line `open` would take; a meeting of the intake is never opened so."""
         if not standing.active:
             raise _Refused(f"the course is {standing.status} today")
-        return await self._new(standing, self._line(standing, ""), _FALLBACK)
+        line = self._line(standing, "")
+        if line == TRIAL_LINE:
+            raise _Refused(texts.REASON_IN_INTAKE)
+        return await self._new(standing, line, _FALLBACK)
 
     async def _feed(self, phrases: Phrases) -> None:
         self._took(await self._sittings.feed(self._run, LESSON, _with_phrases(phrases)))

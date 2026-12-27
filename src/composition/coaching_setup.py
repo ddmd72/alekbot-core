@@ -34,7 +34,7 @@ that calls it is built.
 import asyncio
 import os
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from functools import partial
 from typing import (Any, AsyncIterator, Awaitable, Callable, Dict, Iterable, List, Mapping, NamedTuple, NoReturn, Optional,
                     Sequence, Tuple)
@@ -84,6 +84,7 @@ from ..domain.coaching_hooks import (
     no_prompt_parts,
 )
 from ..domain.coaching_types.learning.boxes import LESSON
+from ..domain.coaching_types.learning.assessment import assessment_going_on
 from ..domain.coaching_types.learning.call_course import CALL_ATTRIBUTES, PHRASES_PART, CallCourse, call_course
 from ..domain.coaching_types.learning.call_evidence import RECORDED_FIELD, held_pieces
 from ..domain.coaching_types.learning.descriptor import descriptor as learning_descriptor
@@ -101,7 +102,7 @@ from ..domain.coaching_types.learning.strands import voice_tutor
 from ..domain.coaching_types.learning.tutor_call_review_texts import TUTOR_CALL_RUN_ORIGIN
 from ..domain.coaching_types.learning.tutor_lesson_opening import OPENING_FIELD
 from ..domain.coaching_types.learning.typical_mistakes import TYPICAL_MISTAKES_PAGE, for_the_fold
-from ..domain.coaching_types.learning.vocabulary import GAP_ANSWER, ITEM_LABEL, LANGUAGE
+from ..domain.coaching_types.learning.vocabulary import CALL_RESULT, GAP_ANSWER, ITEM_LABEL, LANGUAGE
 from ..domain.project import Project, ProjectExecutionSetting
 from ..domain.project_packages import ProjectPackages
 from ..domain.project_turn_keys import RUN_FILE_KEY, run_file_of
@@ -128,6 +129,7 @@ from ..services.coaching.at_run_end import AtRunEnd, PlanAhead
 from ..services.coaching.fold_ends import FoldEnds
 from ..services.coaching.fold_records import FoldRecordsReader
 from ..services.coaching.fold_writes import FoldWriter, KernelWrite
+from ..services.coaching.held_reads import latest_epoch
 from ..services.coaching.kernel_hooks import KernelRunHooks
 from ..services.coaching.on_message import OnMessage
 from ..services.coaching.page_reads import Once, read_page_extra
@@ -566,6 +568,21 @@ async def _nothing() -> Tuple[Any, ...]:
     return ()
 
 
+async def _intake_calls(store: CoachingStorePort, user_id: str, slug: str) -> int:
+    """How many calls of the intake under way were read: their results since the latest epoch began, which an intake opens.
+    A call that is still being read is not among them."""
+    epoch = await latest_epoch(store, user_id, slug, date.min)
+    if epoch is None:
+        return 0
+    began = epoch.envelope
+    results = (await store.evidence_since(user_id, slug, began.on, (CALL_RESULT,))).records
+    return sum((r.envelope.on, r.envelope.at) > (began.on, began.at) for r in results)
+
+
+async def _no_calls() -> int:
+    return 0
+
+
 def learning_call_course(registry: CoachingRegistry, store: CoachingStorePort,
                          calls: Optional[CallsOf] = None) -> Optional[CourseOf]:
     """What a tutor call takes from its course, once Learning is a registered coaching type; None before (a call then
@@ -582,12 +599,14 @@ def learning_call_course(registry: CoachingRegistry, store: CoachingStorePort,
         if now is None:
             return None
         coming = (now.coming.at, now.coming.fields) if now.coming is not None else None
-        phrases, held = await asyncio.gather(
+        phrases, held, intake_calls = await asyncio.gather(
             reader.part(user_id, slug, now.facts, PHRASES_PART) if coming is not None and coming[1].get("items") else _nothing(),
-            calls(user_id, slug) if calls is not None else _nothing())
+            calls(user_id, slug) if calls is not None else _nothing(),
+            _intake_calls(store, user_id, slug) if assessment_going_on(now.facts) else _no_calls())
         return call_course(now.facts, now.active, coming, now.sittings, held, running=now.running, phrase_records=phrases,
                            spent=(now.spent.entry, now.spent.outline) if now.spent is not None else None,
-                           named={**dict(things.index(now.facts, LEVELS[-1])), **things.tasks(now.facts)}, versions=now.versions)
+                           named={**dict(things.index(now.facts, LEVELS[-1])), **things.tasks(now.facts)}, versions=now.versions,
+                           intake_calls=intake_calls)
 
     return course
 

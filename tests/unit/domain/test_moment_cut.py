@@ -293,3 +293,15 @@ def test_the_shipped_card_for_a_word_from_life_reaches_a_learning_contour_only_o
     assert chain_item(next(c for c in cut(playbook, "moments", (WORDS_STAGE,), "owner-message") if c.moment.tag == tag),
                       "owner-message").fits_when.startswith("The learner brings a single word, phrase or sign")
     assert card.name.input.values == {"owner-message"}
+
+
+@pytest.mark.parametrize("file_name, modes", [
+    ("step-reported_for_learning.md", {None, "learning-words"}),
+    ("step-reported_for_learning-or-learning-assessment.md", {None, "learning-words", "learning-assessment"}),
+    ("step-reported_for_learning-assessment.md", {"learning-assessment"}),
+    ("step-reported.md", set()),
+])
+def test_a_card_reaches_an_assessment_only_when_its_name_lists_it(file_name, modes):
+    mode = _playbook(file_name).tables["moments"][0].name.mode
+    assert {m for m in (None, "learning-words", "learning-assessment")
+            if mode_allows(mode, Contour(path=("Vokabeln",), type=ContourType.LEARNING, mode=m))} == modes

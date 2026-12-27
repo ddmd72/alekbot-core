@@ -187,6 +187,7 @@ def test_the_served_tree_and_its_index_never_carry_the_rank_line():
 # --- typed events: a project type's own variant of an event --------------------------------------------------------
 
 from src.domain.moment_index import MOMENT_EVENT_OVERRIDES, event_paths  # noqa: E402
+from src.domain.moment_name import Restriction, RestrictionKind, parse_moment_name  # noqa: E402
 from src.domain.playbook import PlaybookEvent  # noqa: E402
 
 LEARNING = Contour(("Lessons",), ContourType.LEARNING)
@@ -217,7 +218,7 @@ def test_learning_has_its_own_entry_for_its_own_runs_none_for_a_managers_events_
         **{event: GENERAL_EVENT_PATHS[event] for event in (PlaybookEvent.DELEGATED_RESULT, PlaybookEvent.MANY_ITEMS)},
         **{event: () for event in (PlaybookEvent.WORKER_RESULT, PlaybookEvent.PROJECT_OPENED,
                                    PlaybookEvent.OWNER_RETURNS, PlaybookEvent.FOLD)},
-        **{event: (f"playbook/events/{name}_for_learning.md",) for event, name in own.items()}}
+        **{event: (f"playbook/events/{name}_for_learning-or-learning-assessment.md",) for event, name in own.items()}}
 
 
 def test_a_type_without_a_variant_or_outside_the_types_gets_the_general_entries():
@@ -231,9 +232,11 @@ def test_a_type_without_a_variant_or_outside_the_types_gets_the_general_entries(
 
 
 def test_every_override_names_a_type_variant():
+    """A variant is of its own type alone and of every mode a run of it may have, one of the run alone too."""
     for event, by_type in MOMENT_EVENT_OVERRIDES.items():
         for kind, paths in by_type.items():
-            assert all(p.endswith(f"_for_{kind.value}.md") for p in paths), (event, kind)
+            own = Restriction(RestrictionKind.ONLY, frozenset(v for v, mode in MODES.items() if mode.type is kind))
+            assert all(parse_moment_name(p.rsplit("/", 1)[-1]).mode == own for p in paths), (event, kind)
             assert paths or event in MOMENT_EVENT_POINTERS, (event, kind)        # no entry: a general one is silenced
 
 

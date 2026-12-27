@@ -59,7 +59,7 @@ except for their import paths, but for the first group (P16a):
   next, each defined once; the words of a day: the round, the one easy word of a quiet day, another each day (with none
   due, `practice.py` gives one phrase of a recent lesson), the stuck ones; how the words go: due, due some days ago,
   new, failing, answered on the last day any was), `homework_kept.py` (whose homework an answer is about, for a lesson
-  from before every one had its call and for the trial), `lesson_size.py` (how much the last lessons held, beside the
+  from before every one had its call and for a meeting of the intake), `lesson_size.py` (how much the last lessons held, beside the
   length agreed), `ask_once.py` (the one-time question of a line, until it is marked asked), `practice.py` (what the
   daily message practises, by the day plan's row: the words with the way each is asked and the page of their meanings,
   and on an ordinary day how they go), `views.py` (the summary's sections and the runs each stands in; the plan run has
@@ -174,7 +174,7 @@ desk per run; its docstring is the table of every action in every state of the e
   next is taken as it comes. That it was asked lives on the desk, one a run, so a turn run again is asked anew. The phrase
   sheet sent after a close that came back goes out and closes nothing: one answer says one thing of the lesson. When no
   second close comes, the fold ends the lesson once they are quiet. A sheet that does not hold is refused by itself and the lesson closes all the same. A lesson
-  whose call is in already owes neither, and an old lesson and the trial never do.
+  whose call is in already owes neither, and an old lesson and a meeting of the intake never do.
 - **The task stands in the goodbye.** The learner may ring the moment the talk is over, so nothing of it waits five
   minutes any more. What it says is one text for the tutor and the fold (`call_task_texts.py`): how to ring and to send as
   fact, and no phrase to have ready that the sheet looks for. Whether the lesson counts with the call is not in it: the
@@ -184,7 +184,7 @@ desk per run; its docstring is the table of every action in every state of the e
   it is done. A lesson with the field `call` is left out of what a typed answer to homework may be about
   (`homework_kept.answered_of`): "I did it" settles nothing. Once the call is in the homework is done
   (`homework_kept.homework_is_in`): a task still kept for the morning is not posted, and none is asked for or taken,
-  whoever ends the lesson. A lesson from before, and the trial, go on as they were.
+  whoever ends the lesson. A lesson from before, and a meeting of the intake, go on as they were.
 - **A lesson is planned by what the last ones held.** While none is open the chat and the plan run show, for the last
   three, the learner's messages, the parts finished of those planned, the new phrases and who ended it, beside
   `learning:lesson_length` (`lesson_size.py`; the count is the kernel's `SittingRecord.messages`, the opening message
@@ -210,14 +210,14 @@ desk per run; its docstring is the table of every action in every state of the e
   aloud. Until then the lesson is `partial` with no flag: held, and only its call missing. Sending the lesson's phrase
   sheet closes the lesson and says nothing of the line, since code may send it into a silence: the answers and the call
   decide, as after any end nobody spoke. The coach's own `cut_short` is a judgement, and holds the line. A line that names
-  nothing, and the trial, are covered by any answer or phrase of the lesson.
+  nothing, and a meeting of the intake, are covered by any answer or phrase of the lesson.
 - **`call` is written by code alone.** The kernel writes `owed` with the first write of every new lesson of a plan line,
   whoever opens or reports it (`LineRule.owes`), so a lesson opened for one saved phrase is no way round the need; the
   call's desk writes `in`. A record without the field is of before there was one and owes nothing: that is the only
   switch between old and new.
 - **A lesson of a line is opened with the tutor's plan and the sheet of its call** (`lesson_plan`, the kernel's piece;
   `coaching/ENGINEERING.md`, "A sitting's plan"; `call_sheet`, `lesson_sheet.sheet_schema`): refused without either, in
-  one sentence for both. So a call rung in the middle of the evening has its matter already. The trial takes no sheet. A
+  one sentence for both. So a call rung in the middle of the evening has its matter already. A meeting of the intake takes no sheet. A
   lesson code opened, by a phrase or a sheet, takes both with a later action; the same fields change them, and the sheet
   before is not kept. One reported whole keeps no plan, and the answer says so. The desk checks nothing of it: it hands
   it on with the ids Learning vouches for (`known`: the learner's words, read only when a plan came, and what the packs
@@ -267,14 +267,15 @@ desk per run; its docstring is the table of every action in every state of the e
 - **The day's answers find their lesson in any order.** Answers written before the lesson is opened or reported, by this
   tool or by `coaching`, are its own (the kernel's `_evidence`), and an answer goes to the line that names its item,
   whichever lesson was open: a closed lesson keeps from a later one of that day only what its line takes
-  (`LESSON_BOX.rule.takes`, the kernel's), by the plan version that line ran; a trial and a lesson of another unit keep
+  (`LESSON_BOX.rule.takes`, the kernel's), by the plan version that line ran; a meeting of the intake and a lesson of another unit keep
   everything. An answer written after a lesson's close counts for it only by a `record`, a
   `close` or a `report` in the same turn.
 - **A call about a line touches that line only.** A report that names one is of that day's lesson on it, or writes one; a
   record or a close of another line than the open one is refused, its answers kept. An id in another case is
   the plan's own; one the line does not name is said to be beside it, with the line that does.
 - **A phrase added for a lesson, and tonight's sheet, open a lesson nobody opened** (origin `fallback`, flag
-  `fallback_open`); a phrase is on one lesson's record, also when a day has two. Neither is ever lost to a failure of the
+  `fallback_open`), but in the intake: a meeting of it opens by the tutor's `open` alone, and the phrase is kept on no
+  lesson. A phrase is on one lesson's record, also when a day has two. Neither is ever lost to a failure of the
   lesson: it is logged and said.
 - **A lesson closed today is judged again** by a `record`, a `close` or a `report`; an amendment never moves the course
   back, so a line that was done and is then said to be cut short is taken up by opening it by name, and the answer says
@@ -304,7 +305,7 @@ the project has a programme; before that a call, its file and its review are wha
 
   | The course | The call |
   |---|---|
-  | in the intake | a first sample of their speech, in code's words |
+  | in the intake | how they speak, in code's words: three things to do, others in each call of this intake (`INTAKE_TASKS`), counted by the calls' results since the intake began; a call still being read is not counted |
   | a lesson owes its call, or a call broke off within the last 25 minutes | that lesson's sheet, in a pause too |
   | the unit's lines are run and its last lesson owes no call | the unit's final task, as the course's map words it; of no lesson |
   | the call of the last sheet is in, or on its way | the same situation once more with one thing changed; practice, of no lesson |
@@ -385,7 +386,8 @@ the project has a programme; before that a call, its file and its review are wha
   final task. In the block it is a field `measure` beside `task`, the task opens with the words that this call is to
   hear how the learner speaks, and the framing says why no help is given; the block of any other call is as it was. The
   review's header then names the text the chat judges the same sample by (`coach-intake`, `coach-block-check`,
-  `coach-unit-end`), for its scale alone: the step's decision stays with the coach.
+  `coach-unit-end`), for its scale alone: the step's decision stays with the coach. A call of the intake is judged as a whole
+  in the note of its sample; the can-dos of its task are recorded beside it, for the lessons, and no phrase is kept from it.
 - **A review that fails is tried again**, three tries, the later ones about 2 and 15 minutes after the first
   (`call_tries.py`), so it may come while a lesson runs or after one. What it writes is dated by the call's day and
   belongs to the lesson the kept file names; a lesson open in the chat stays open. The kernel drops a quote it holds
@@ -593,7 +595,7 @@ cards `many-mistakes` and `text-to-send` offer the same as options). The task fo
 takes no question, offer or news. The plan gives each line a shape and says which items are thought known; both are
 proposals and stand in fields of the line in free words, since no declared line field holds them. Step `sitting` has no
 text of its own: an open lesson's anchor names `coach-lesson`, and before one opens the summary's line after the next
-line does (in the intake, for the trial, `coach-intake` does). What every step shares (how the learner is spoken to and
+line does. A meeting of the intake (the stored line `trial`) is run by `coach-intake`: open or not, the state names no other text for it. What every step shares (how the learner is spoken to and
 what they are never told, where the record is silent, a refused write, what goes first, a request, a pause) is not
 repeated in the nine: it is the kernel's common text, `src/skills/projects/coaching/SKILL.md`, which a registered
 coaching type's procedure carries (RFC §5.5.6). **The nine are marked `programme: true`**: were Learning not registered,
@@ -646,7 +648,9 @@ learner's message by their titles, and kept in the talk beside that message unti
 `_for_learning` keeps them to this type. How they are ranked, cut and introduced:
 [project channels](../project_channels/ENGINEERING.md) § 16, "Learning's hints". Among those of the list
 `lesson` are the ones whose moment code counts (`*_by_code-signal_for_learning.md`): they are ranked
-only while their fact stands and is handed over: by their conditions in a run without a message of the learner's, by their titles on such a message (those of the day's message alone have no title). The ones on the state of the open lesson (`*_by_lesson-state_for_learning.md`) are asked while a lesson is open. 35 kinds, on the unit and what is to be planned, the lesson, the checks, the
+only while their fact stands and is handed over: by their conditions in a run without a message of the learner's, by their titles on such a message (those of the day's message alone have no title). The ones on the state of the open lesson (`*_by_lesson-state_for_learning.md`) are asked while a lesson is open. While an assessment goes on only those named `_for_learning-or-learning-assessment` are asked;
+what counts as one is said in `assessment.assessment_going_on` alone (today the intake, its sittings included), and `mode_now`
+gives a run the mode (`TypeDescriptor.mode_now`). 35 kinds, on the unit and what is to be planned, the lesson, the checks, the
 learner's own days, what the answers show over weeks, and the daily message. The table in `cards.py` says of each in which
 runs it is counted, when it begins, how long it stands and when it is over; `course_cards.py` counts those of the
 course's own records, `answer_cards.py` those of the evidence, and `card_facts.py` holds the rule of how long a fact
@@ -733,7 +737,13 @@ ladder and in `word_leech.py`.
   `self_view` (what they learnt before) and `interests`. One list serves the summary, the refusal of the step's last write
   and the text; "I would rather not say" is written in its place and counts; on a situation it goes with an `outcome`, which keeps it
   out of the summary's list and of the intake call's task. No other step takes the course past an open intake. The order and the way of asking are the coach's.
-  That a call was offered is on record as `not_shown` of speaking, so until then the checklist says that it was not.
+  The intake also ends with what they did, counted since it began: `READING_TASKS`, `WRITING_TASKS` and `CALLS_READ`. A skill short
+  of its count is closed by its `learning:level` written on a later day than the last task of any skill: a level where any evidence of the
+  skill is on record since the intake began (a sample or a verdict too, which are not counted), `not_shown` always. A beginner ends by the same rule.
+- **While a course is in its intake, practice rests** (`StepUse.rests`, declared in `steps.py`): the state shows no words due, no
+  checks of forms and no phrases on hold (`learning:words`, `learning:words_due`, `learning:forms`, `learning:lesson_forms`,
+  `learning:on_hold`), and the morning message holds no practice: on a day with an invitation or a question,
+  and on a welcome or a comeback, `practice.ASSESSMENT_LINE` says so and the message goes out; on any other none does.
 - **The domain folder is domain code.** Its modules import only stdlib and `src/domain/` (`make typecheck` runs
   mypy strict over them). The services folder keeps the services' rules (domain and ports; another service only by
   constructor injection, typed under `TYPE_CHECKING`); the tool folder imports no service, as all of

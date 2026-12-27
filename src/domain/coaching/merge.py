@@ -10,7 +10,8 @@
   (the write is kept, its standing not applied), but for one: a step that opens the belief's epoch may say `not_shown`,
   since its exit is that every belief is placed or not shown. Within an epoch a value is replaced only by one of equal or stronger
   standing; a new epoch (opened by an intake) or an override step's conclusion replaces whatever the standing.
-  `not_shown` is a conclusion with no evidence, ranked with the weakest level.
+  `not_shown` is a conclusion with no evidence: within an epoch any other replaces it, and it replaces none, so that what
+  one evening found is not lost to a later one that found nothing.
 
 Public interface:
     merge_fields(current, given) -> dict
@@ -82,4 +83,6 @@ def m3_replaces(attribute: Attribute, current: Optional[Standing], proposed: Sta
         return True
     if current.standing == NOT_SHOWN:
         return True
+    if proposed.standing == NOT_SHOWN:
+        return False
     return _rank(attribute, proposed.standing) >= _rank(attribute, current.standing)

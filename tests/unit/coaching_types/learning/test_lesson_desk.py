@@ -191,11 +191,11 @@ async def test_the_units_last_line_leaves_none_and_a_named_line_is_taken_next(wo
     assert not (await turn.lesson("open", line="u1:l1")).failed             # one to go over again is named
 
 
-async def test_the_trial_lesson_is_the_intakes(kit_db):
+async def test_a_meeting_without_a_line_is_the_intakes(kit_db):
     world = await LessonWorld(kit_db).begin(lines=(), bound_for="intake")
     turn = await world.turn()
     opened = await turn.lesson("open", evidence=[{"kind": "sample", "fields": {"skill": "writing", "help": "alone"}}])
-    assert "The trial lesson is open." in opened.result_str
+    assert "The meeting of the intake is open." in opened.result_str
     await world.wrote(turn.lesson("close", line_ran="yes"))
     [lesson] = world.lessons()
     assert (lesson["line"], lesson["origin"], outcome(lesson)) == ("trial", "intake", "done")
@@ -963,3 +963,29 @@ async def test_the_close_says_what_the_next_line_is_about_whole_and_quoted(world
     await world.call_in()
     last = await world.wrote(turn.lesson("close", line_ran="yes"))
     assert last.result_str.endswith("The next line is u1:l3.")          # a line without a `what`
+
+
+async def test_a_meeting_of_the_intake_is_called_that_in_the_texts_and_trial_where_it_is_stored(kit_db):
+    world = await LessonWorld(kit_db).begin((), bound_for="intake")
+    turn = await world.turn()
+    opened = await turn.lesson("open")
+    assert "The meeting of the intake is open." in opened.result_str and world.lessons()[0]["line"] == "trial"
+    recorded = await turn.lesson("record", evidence=[verdict("G01")])
+    assert "the meeting of the intake" in recorded.result_str.casefold()
+    assert "trial lesson" not in opened.result_str + recorded.result_str + turn.note
+
+
+async def test_in_the_intake_a_phrase_or_its_sheet_opens_no_meeting_and_the_tutors_open_does(kit_db):
+    world = await LessonWorld(kit_db).begin(lines=(), bound_for="intake")
+    turn = await world.turn()
+    kept = await world.phrase(turn, "Toy phrase one")
+    assert not kept.failed and texts.phrase_alone(texts.REASON_IN_INTAKE) in kept.result_str
+    sent = await turn.tool(**SHEET)
+    assert len(sent.delivery_items) == 1 and texts.sheet_alone(texts.REASON_IN_INTAKE) in sent.result_str
+    assert world.lessons() == []
+    await world.wrote(turn.lesson("open"))
+    during = await world.phrase(turn, "Toy phrase two")
+    [meeting] = world.lessons()
+    assert not during.failed and texts.REASON_IN_INTAKE not in during.result_str
+    assert (meeting["line"], meeting["origin"], meeting["status"]) == ("trial", "intake", "open")
+    assert meeting["record"]["words"] == ["W2"]

@@ -147,13 +147,16 @@ def test_an_open_lesson_keeps_its_own_words_and_the_checks_of_its_line():
     lines = (word("W1", due=_ago(3)), word("W2", due=_ago(-1), added=DAY))
     labels = (_label("v1", "G1:writing", -2), _label("v2", "G9", -5))
     inside = _facts(*lines, labels=labels, sittings=(opened,), plan=unit, versions=(unit,), line=opened.line)
+    assert strands.lesson_forms(inside) == (
+        "FORMS → client/programme-items/ · check due on this line: G1 (writing) shaky, due since Sat 2027-03-06")
     assert strands.lesson(inside) == (
-        "FORMS → client/programme-items/ · check due on this line: G1 (writing) shaky, due since Sat 2027-03-06\n"
         'WORDS → client/words.md · added in this lesson: W2 "toy W2" · answered today: none')
-    assert strands.lesson(_facts(*lines)) == ""
+    assert strands.lesson(_facts(*lines)) == strands.lesson_forms(_facts(*lines, labels=labels)) == ""
     unread = replace(inside, standing=replace(inside.standing, extra=None))
-    assert strands.lesson(unread) == ("FORMS → client/programme-items/ · checks: not computed\n"
-                                      "WORDS → client/words.md · today: not computed")
+    assert strands.lesson_forms(unread) == "FORMS → client/programme-items/ · checks: not computed"
+    assert strands.lesson(unread) == "WORDS → client/words.md · today: not computed"
+    ids = [s.id for s in SECTIONS]
+    assert ids.index("learning:lesson") == ids.index("learning:lesson_forms") + 1                # shown together, as one was
 
 
 def test_an_open_lesson_tells_of_the_words_and_the_forms_its_plan_works_on():
@@ -167,9 +170,10 @@ def test_an_open_lesson_tells_of_the_words_and_the_forms_its_plan_works_on():
              word("W5", due=_ago(1), history=(HistoryEntry(DAY, FAIL),)))
     labels = (_label("v1", "G1:writing", -2), _label("v2", "G9:reading", -5), _label("v3", "G7", -5))
     inside = _facts(*lines, labels=labels, sittings=(held,), plan=unit, versions=(unit,), line=held.line)
-    assert strands.lesson(inside) == (
+    assert strands.lesson_forms(inside) == (
         "FORMS → client/programme-items/ · check due on this line: G1 (writing) shaky, due since Sat 2027-03-06 · "
-        "check due on what its plan works on: G9 (reading) shaky, due since Wed 2027-03-03\n"
+        "check due on what its plan works on: G9 (reading) shaky, due since Wed 2027-03-03")
+    assert strands.lesson(inside) == (
         'WORDS → client/words.md · in its plan: W1 "toy W1", right · W2 "toy W2", no answer today · W3 "toy W3", missed · '
         'added in this lesson: W4 "toy W4" · others answered today: 1, 0 right; missed: W5 "toy W5"')
     assert set(strands.READS[1].plan_keys(("W1", "G9"))) == {f"G9:{s}" for s in ("listening", "reading", "speaking", "writing")}
@@ -368,7 +372,9 @@ def test_the_course_now_is_short_and_a_lesson_keeps_of_it_only_the_slower_pace()
     head, on = "the course now:", "- return pace: on since 2027-03-06"
     stands = "- stage: learning-sentences (since 2027-02-27)"
     assert now.render(held, "chat") == "\n".join([head, stands, "- levels: reading A2", on])
-    assert now.render(held, "call_review") == "\n".join([head, stands, "- words due today: 4"])
+    assert now.render(held, "call_review") == "\n".join([head, stands])
+    assert [(s.id, s.render(held, "call_review")) for s in SECTIONS if s.render(held, "call_review")][:2] == [
+        ("learning:now", f"{head}\n{stands}"), ("learning:words_due", "- words due today: 4")]       # one after the other
     inside = replace(held, standing=Standing(since=_ago(14), sittings=(sitting(1, DAY),)))
     assert now.render(inside, "chat") == f"{head}\n{on}" and now.render(facts(), "chat") == ""
     assert all(s.render(held, kind) == "" for s in SECTIONS for kind in ("reminder", "day_message"))

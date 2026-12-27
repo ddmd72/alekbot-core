@@ -43,9 +43,18 @@ MEASURE_FRAMING: Final[str] = (
 _SKILLS: Final[Dict[Measure, str]] = {Measure.INTAKE: "coach-intake", Measure.CHECK: "coach-block-check",
                                       Measure.UNIT: "coach-unit-end"}
 _JUDGED: Final[Dict[Measure, str]] = {
-    Measure.INTAKE: "how the learner speaks before the course is planned. Record what came of it as that text asks for a "
-                    "speaking sample, and say in the note of the sample the half-level their speech held at and what in "
-                    "it showed that, since the coach sets the level later from this record. ",
+    Measure.INTAKE: "how the learner speaks before the course is planned. Judge the call as a whole: record what "
+                    "came of it as that text asks for a speaking sample, and say in the note of the sample the "
+                    "half-level their speech held at and what in it showed that, since the coach makes the level "
+                    "of speaking from these notes. The task names three things they were to do. Each that they "
+                    "really tried is also a learning:can_do_attempt, by the id of the can-do of speaking in "
+                    "client/programme-items/ that comes nearest at that half-level, not_done too; one with no "
+                    "can-do near it, or that never came up, gets none. These tell the lessons what to practise "
+                    "and do not make the level: such a mark rests on a few sentences, "
+                    "the level on all of the call. No word or phrase is kept from "
+                    "this call, since lessons have not begun. Your answer says one thing they managed on their own and "
+                    "stops there: it explains no mistake and gives nothing to try, since this call only finds out, "
+                    "and it names no level: they hear it when all their calls are in. ",
     Measure.CHECK: "the call was there to do its check_tasks. Each of them that was held gets its "
                    "learning:check_task, with the score and max of that text's bands, beside the other evidence; one the "
                    "call never came to gets nothing. ",

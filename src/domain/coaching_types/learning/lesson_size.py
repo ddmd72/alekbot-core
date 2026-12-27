@@ -91,7 +91,7 @@ def _ended(lesson: SittingRecord) -> str:
 
 
 def _told(lesson: SittingRecord) -> str:
-    line = f", {lesson.line.line}" if isinstance(lesson.line, SittingLine) else ", the trial lesson"
+    line = f", {lesson.line.line}" if isinstance(lesson.line, SittingLine) else ", a meeting of the intake"
     day = lesson.performed_on
     said = (_messages(lesson), _parts(lesson), f"new phrases: {len(lesson.record.get('words') or ())}", _ended(lesson),
             _CALL.get(str(lesson.record.get(CALL_FIELD) or ""), ""), "homework set" if homework_set(lesson.record) else "no homework on record")

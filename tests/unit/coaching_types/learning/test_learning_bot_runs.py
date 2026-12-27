@@ -31,7 +31,7 @@ from tests.unit.coaching_types.learning.lesson_world import EVENING, SETTING
 from tests.unit.coaching_types.learning.test_call_desk import review
 from tests.unit.coaching_types.learning.test_learning_day import _Judge, _pilot
 
-COMEBACK, PAUSE_NOTE, WELCOME, REPORT = (f"playbook/events/{name}_for_learning.md" for name in (
+COMEBACK, PAUSE_NOTE, WELCOME, REPORT = (f"playbook/events/{name}_for_learning-or-learning-assessment.md" for name in (
     "week-of-silence", "long-pause-note", "the-agreed-day-back", "call-report-in"))
 UNFINISHED = "playbook/moments/message-lands-in-unfinished-talk_by_day-message_for_learning.md"
 GENERAL = {event: f"playbook/events/{name}.md" for event, name in (
@@ -255,7 +255,7 @@ async def test_the_first_message_of_a_new_course_is_met_by_its_hint_and_the_step
     start = (await course.turn(text="Toy greeting")).start
     got = await Run(monkeypatch, "first-message", stored=_stored(owner_turn_stored=False))(
         start, origin="chat", message="Toy greeting", owner=True)
-    assert got.trace.placed == ["playbook/moments/first-message_by_owner-message_for_learning.md"]
+    assert got.trace.placed == ["playbook/moments/first-message_by_owner-message_for_learning-or-learning-assessment.md"]
     assert "coach-intake" in "\n".join(start.summary) and "coach-" not in got.text
 
 

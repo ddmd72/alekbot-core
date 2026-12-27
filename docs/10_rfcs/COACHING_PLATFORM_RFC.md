@@ -46,7 +46,7 @@ and phrase is invented. Code paths are alekbot-core at `0483c37`.
 6. **Order of work.** First the shared files are cleaned, so new code never lands where the old mess was. Then the
    kernel and Learning are built in their own folders, dark. Then one small switch turns the new Learning on.
    **24 pull requests**: 20 before the first programme (10 of them the cleanup), 2 before day 14 of a programme, 2 later.
-7. **What the client sees after the switch.** The client creates a Learning project; the tutor takes the client in, gives a trial lesson,
+7. **What the client sees after the switch.** The client creates a Learning project; the tutor takes the client in, holds the meetings of the intake,
    agrees goals and a plan, has it checked, and teaches on the plan's lines. Every lesson leaves a record of what it
    taught. During a step that takes several messages (the intake, a check, a review) the tutor sees on every message
    which step it is in, what is done and what is left, and the name of the step's instructions to reread when they
@@ -501,7 +501,7 @@ One tool, five ops, always `records: [ … ]` and a required `step` (the step ev
     what a pause's entry left open and the client says later that day, nor the first `phase` or `bound_for` a step writes
     after the step `plan_check` answered a check's findings that day: the checked plan's mend). A refusal gives every reason that needs no read;
   - *kept, flagged*: a concluder's write citing no evidence of a gate page's window (`uncited_conclusion`);
-  - *kept, not applied*: a standing from a non-concluder → provisional;
+  - *kept, not applied*: a standing from a non-concluder → provisional; `not_shown` where this epoch has found a value;
   - *no-op*: an identical item in the same turn, any attempt; a quote of a file already in the record with the same
     file, kind, fields and words, in any run (P16d).
   A cap passed, an unresolved secondary reference and an outline that does not parse are answered as done, never
@@ -895,7 +895,8 @@ whether its text is in front of the model; the model never has to remember any o
    bodies the outgoing history holds in this generation and passes their names to hook 1 (§5.7). The summary's first
    line is then, for each step at work with a skill: "step at work: `intake`. Its text, `coach-intake`, is shown above:
    act by it." or "… `coach-intake` is NOT in this conversation: call `use_skill coach-intake` before you answer." An
-   open sitting of a box declared `held` (Learning's lesson) gets the same line for its box skill, first. Before one
+   open sitting of a box declared `held` (Learning's lesson) gets the same line for its box skill, first; one of the intake, which runs no line of a plan, is run
+   by the intake's own text, and the step's line names it already. Before one
    opens, the line after the unit plan's next line says where the text of the box that makes sittings is (P17), for step
    `sitting` has none of its own. Only the chat run kind carries these lines. While a pause or an end span covers the
    day the steps wait (P16h): one line stands for theirs, with the state, the span's key, that a first answer after a
@@ -917,25 +918,32 @@ whether its text is in front of the model; the model never has to remember any o
    earlier learning, likes) stands on one line in the type's words while nothing of it is written. **One window:** records after this step's
    last exit write, and for intake within the current epoch, so a re-intake never starts out "done". Items count only
    the sources the vocabulary allows them (a speaking sample comes from a call), and an item's evidence key is a value of the
-   type's `page_by` field where the kind has it, else what its `about` names (P16d). The section is at most 800
+   type's `page_by` field where the kind has it, else what its `about` names (P16d). An item of evidence the type `held` (Learning: 5
+   attempts at reading, 3 at writing, 3 calls read) is part of the exit row, with how many there are. The section is at most 1,000
    characters; the summary's worst case stays under 6,000.
 6. **What a reply knows that records do not.** The question just asked and the next probe live in the bot's per-reply
    thread note, which the host already keeps across folds; Smart hides that note today whenever a state block shows,
    and the coaching summary must never hide it (a test). Learning's `FOLD.md` asks the fold to carry an answer given
    but not yet written into that note. The kernel's common text states the one rule the section depends on: **write
    each answer, sample or estimate in the turn it arrives, beside the reply.** Code refuses intake's exit write while a
-   placed belief has neither a value nor `not_shown` or an item of `told` has nothing written, and `start`'s while its
+   placed belief has neither a value nor `not_shown`, an item of `told` has nothing written or a held item of evidence is short
+   of its count since the epoch began, and `start`'s while its
    checklist has a value missing: a stored-fact check of the contract's own exit condition, as I7
    is, not a judgement. An intake is not passed by: while the course is bound for it, `bound_for` to a further step is
    refused to every step on the same grounds, as it is to a `start` that would go past an intake never held; and an intake
    that binds a course bound for nothing yet is held to the start's list too (`write_rules.ending_steps`). That the client
-   would rather not say is an answer, written in the item's place.
+   would rather not say is an answer, written in the item's place. **A held item short of its count** is closed by its belief
+   (`Held`), written on a later day than the last thing any held item counted: a value where any evidence of its key is on
+   record since the epoch began, counted or not, `not_shown` with or without. One rule for every item, read by the refusal and the summary alike (`held_evidence.py`),
+   so that no intake ends on one evening's talk and nobody is held for ever.
 7. **What is measured.** The run line records the anchor lines placed and whether the named skill was then loaded.
    The P18 rehearsal measures write recall offline (answers given against records written) over an intake that crosses
    a fold, and reports it; the owner sets the bar on that number.
 
 **Declared by the type.** In `steps` (§5.5.3): per kernel step it runs and per step of its own, its `skill` (or
-`common`), its exit write (a type step's), and an optional `checklist`. In `boxes` (§5.5.5): `held` per box. Startup
+`common`), its exit write (a type step's), an optional `checklist`, and what `rests` while the
+programme is bound for it: summary sections and the practice of the day's message (Learning's intake: what calls for
+practice or a check, which would change what is being found out). In `boxes` (§5.5.5): `held` per box. Startup
 validation (§5.5.10) refuses a skill that is not in the catalog for the type, and a checklist item naming an undeclared
 attribute, key, evidence kind or type fact.
 
@@ -944,10 +952,10 @@ it fresh mid-step): a text for each of its twenty-one steps: the kernel's `commo
 `client_message` and `pause`, and eight skills for the other seventeen (the step texts of §5.6.3); checklists for
 `start` (the rhythm, the sittings and window of `availability`, `learning:lesson_length`, `learning:language`) and for
 `intake` (told: `goals`, `situations`, `self_view`, `interests`; `learning:level` for each of the four skills, `learning:first_language`, a sample for each skill from the
-sources the vocabulary allows, but for listening, which every step text leaves for later: `LATER_SKILLS`); the lesson box held; the sent-call and daily-practice boxes not held (each is one run).
-The intake-complete fact is still owed: the design ends the intake with the trial lesson too, which the exit row
-does not see (it refuses only while a placed belief is missing). P16e declares it, a yes or no computed from the trial
-sitting; the kernel shows it and does not refuse on it.
+sources the vocabulary allows, but for listening, which every step text leaves for later: `LATER_SKILLS`; held: `learning:can_do_attempt` of reading and of writing and `learning:call_result`, each closed by the skill's `learning:level`); the lesson box held; the sent-call and daily-practice boxes not held (each is one run).
+Learning names no intake-complete fact in its steps: an intake is several meetings that find out what the learner can do and
+teach nothing, so that one of them was held says nothing of whether it is done. The fact is still computed under its stored
+name (`intake_complete`); no summary shows it and no step ends by it. A meeting of the intake is stored as the line `trial`.
 
 **Next, not in the launch: code delivers the text.** The same need covers every procedure at unit level and above.
 Delivery would come from hook 1, not the playbook pilot (which is behind a switch). The cheapest reliable form is the

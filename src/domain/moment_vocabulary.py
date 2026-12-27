@@ -5,7 +5,10 @@ A moment's file name restricts it in the **input** dimension (what brought the n
 `_not-by_`) and the **mode** dimension (the contour's mode: role words `_for_` / `_not-for_`). Values are hyphenated
 words named by meaning, never numbers, and none contains `or` as a hyphen-separated part, so a list joined by `-or-`
 splits one way only. A mode belongs to one contour type (`goal`, `area`, `learning`; `work` and `case` have no modes); in a mode list the type's name stands for every
-mode of that type. The order of the values here is the vocabulary order a list in a name follows.
+mode a project of that type may be kept in. One mode is of the run alone (`ModeValue.of_run`): `learning-assessment`, which
+a run has in place of the learner's stage while what they can do is being found out. `learning` does not hold it, so a card
+reaches such a run only when its name lists that mode too, and it is never a project's stored mode (`PROJECT_MODES`). The
+order of the values here is the vocabulary order a list in a name follows.
 
 A type in `OWN_CARDS_ONLY` gets only the moments written for it: the cut (`moment_cut.mode_allows`) admits on its
 contour only a moment whose mode restriction is an `only` list naming its modes, so the general project-manager cards
@@ -21,7 +24,8 @@ dimension), waiving the one-public-class rule: they are read together and change
 Public interface:
     ContourType                                       GOAL / AREA / WORK / CASE / LEARNING
     InputValue(value, phrase, meaning), INPUTS        value -> InputValue, vocabulary order
-    ModeValue(value, type, word, meaning), MODES      value -> ModeValue, vocabulary order
+    ModeValue(value, type, word, meaning, of_run=False), MODES      value -> ModeValue, vocabulary order
+    PROJECT_MODES                                     those of MODES a project may be kept in: all but a run's own
     OWN_CARDS_ONLY                                    the types that get only the moments written for them
     Dimension(name, only_word, not_word, values, groups)
     INPUT_DIMENSION, MODE_DIMENSION, DIMENSIONS       DIMENSIONS in role order (input, then mode)
@@ -56,11 +60,13 @@ class InputValue:
 @dataclass(frozen=True)
 class ModeValue:
     """One value of the mode dimension: the name word, its contour type, the short word a pointer prints beside the
-    type, and what it means."""
+    type, and what it means. `of_run`: a run has it by what is going on at its start; no project is kept in it, and the
+    type's name does not stand for it."""
     value: str
     type: ContourType
     word: str
     meaning: str
+    of_run: bool = False
 
 
 @dataclass(frozen=True)
@@ -110,7 +116,12 @@ MODES: Mapping[str, ModeValue] = MappingProxyType({v.value: v for v in (
               "endings, agreement and the language's own markers begin to appear in the learner's speech"),
     ModeValue("learning-independent", ContourType.LEARNING, "independent",
               "the learner orders words in longer sentences and does everyday tasks in live speech on their own"),
+    ModeValue("learning-assessment", ContourType.LEARNING, "assessment",
+              "what the learner can do is being found out, before the course is planned or later in it", of_run=True),
 )})
+
+# The modes a project may be kept in; what a type's name stands for in a list (module docstring).
+PROJECT_MODES: Mapping[str, ModeValue] = MappingProxyType({v: m for v, m in MODES.items() if not m.of_run})
 
 # The types whose contour gets only the moments written for its modes (module docstring).
 OWN_CARDS_ONLY: frozenset[ContourType] = frozenset({ContourType.LEARNING})
@@ -122,8 +133,8 @@ MODE_DIMENSION = Dimension(
     name="mode", only_word="for", not_word="not-for", values=tuple(MODES),
     # A group only for a type that has modes: an empty group would read as "every mode of the type is listed" in any list.
     groups=MappingProxyType({
-        t.value: tuple(m.value for m in MODES.values() if m.type is t)
-        for t in ContourType if any(m.type is t for m in MODES.values())
+        t.value: tuple(m.value for m in PROJECT_MODES.values() if m.type is t)
+        for t in ContourType if any(m.type is t for m in PROJECT_MODES.values())
     }),
 )
 # The dimensions in the fixed role order of a name: `_by_` before `_for_`.

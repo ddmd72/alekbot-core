@@ -328,7 +328,8 @@ composition, off by default). Smart then holds a `PlaybookPilot` and a project t
   (`return_gap_days=`, None: the knob); no shipped part gives either yet. In a run with a coaching programme
   (`run_start.programme`) it also hands over hook 1's summary (`begin(learning_state=)`), which the ranker reads as
   where the course stands (as hook 1 gave it, not the summary beside the block the turn sends later;
-  `project_channels/ENGINEERING.md` § 16, "Learning's hints"); any other run hands none. With `PROJECT_PLAYBOOK_RANKING`
+  `project_channels/ENGINEERING.md` § 16, "Learning's hints"); any other run hands none. The mode it hands over is hook 1's (`run_start.mode`) when the
+  programme gives one for what is going on in the course now, else the project's stored mode. With `PROJECT_PLAYBOOK_RANKING`
   on, the same step is the chain ranking instead, and it runs at the start of every deciding run, not only an owner turn
   (`PlaybookPilot.rank_run_start`: the run's new pieces derived from its context, each ranked by its own parallel call,
   no selector agent; `project_channels/ENGINEERING.md` § 13, ranked mode); a failure places nothing.

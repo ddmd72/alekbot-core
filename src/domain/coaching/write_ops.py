@@ -117,6 +117,7 @@ from .evidence_sources import modality_taken, source_taken, sources_for
 from .extension.boxes import Box
 from .extension.pack import PackRecords
 from .extension.steps import ChecklistKind
+from .held_evidence import HeldRead, held_stands
 from .descriptor import TypeDescriptor
 from .envelope import FORM_VERSION, ROLE_AGENT_PREFIX, Envelope
 from .extension.vocabulary import VALUE_FIELD, Attribute, EvidenceKind, FieldSpec, KeyKind, MergeRule
@@ -183,7 +184,8 @@ class PreRead:
     a pack version (`copies`); the run's day's evidence of the kind a file's quote, or an earlier message's, is written as, corrected since or not (`filed`); the record a correction is of (`amended`); and what the day's open sittings are judged over, by key, for a pause that starts today
     (`sittings`); what letting a point go is judged by (`letting`); what the type counts a programme plan over, None when
     it was not read (`counted`); what a thing called known is held against, None when it was not read (`against`); and the
-    list entries, `<attribute>:<key>`, that a saved version of the plan being written cites and that are ended (`ended`)."""
+    list entries, `<attribute>:<key>`, that a saved version of the plan being written cites and that are ended (`ended`);
+    and what the evidence the intake is held by is counted over (`held`)."""
 
     findings: Tuple[PlanFinding, ...] = ()
     check_id: Optional[str] = None
@@ -204,6 +206,7 @@ class PreRead:
     counted: Optional[Tuple[Facts, PackRecords]] = None
     against: Optional[known_marks.Against] = None
     ended: AbstractSet[str] = frozenset()
+    held: HeldRead = HeldRead()
 
 
 @dataclass(frozen=True)
@@ -508,7 +511,7 @@ def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepar
     ends_with = {s: held_at_end(ctx.descriptor, s) for held in (None, INTAKE)      # what holds is known once it is read
                  for s in ending_steps(ctx.step, to, held, False)} if name == BOUND_FOR else {}
     placed = tuple(it for items in ends_with.values() for it in items)
-    belief_docs = {item_: _doc_of(a, item_.key) for item_ in placed
+    belief_docs = {item_: _doc_of(a, item_.key) for item_ in placed        # none for evidence, whose belief is placed too
                    if (a := attribute_of(ctx.descriptor, item_.name)) is not None}
     docs = (doc_name,) + tuple(d for d in belief_docs.values() if d != doc_name)
     if name == UNIT_RESULT:
@@ -567,13 +570,16 @@ def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepar
         still_open = []
         for ending in ending_steps(ctx.step, to, before.get("value"), INTAKE in doc.anchors.by_step) if ends_with else ():
             items = ends_with[ending]
+            stands = held_stands(items, ctx.descriptor, ctx.pre.held)
             missing = unplaced(items, lambda it: reads.doc(belief_docs[it]) if it in belief_docs else None,
                                lambda n: attribute_of(ctx.descriptor, n), _current_epoch(reads),
-                               doc.anchors.by_step.get(INTAKE) if ending == INTAKE else None)
+                               doc.anchors.by_step.get(INTAKE) if ending == INTAKE else None, stands)
             if missing:
                 words = {it.name: it.words for it in items if it.kind is ChecklistKind.TOLD}
-                still_open.append(texts.step_open(ending, [m for m in missing if m not in words],
-                                                  [(m, words[m]) for m in missing if m in words], ctx.step))
+                tasks = {s.words: s.item.held.attribute for s in stands if not s.met and s.item.held is not None}
+                still_open.append(texts.step_open(ending, [m for m in missing if m not in words and m not in tasks],
+                                                  [(m, words[m]) for m in missing if m in words], ctx.step, tasks,
+                                                  bound=before.get("value") == ending))
         if still_open:
             return _refused(". ".join(still_open))
         # Every refusal comes before the first allocation: a refused item uses up no id (the store writes back the

@@ -2,7 +2,7 @@
 import re
 
 from src.domain.moment_vocabulary import (
-    DIMENSIONS, INPUT_DIMENSION, INPUTS, MODE_DIMENSION, MODES, ContourType,
+    DIMENSIONS, INPUT_DIMENSION, INPUTS, MODE_DIMENSION, MODES, PROJECT_MODES, ContourType,
 )
 
 _WORDS = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
@@ -67,3 +67,11 @@ def test_checkpoint_due_is_an_input_with_its_phrases():
     from src.domain.moment_index import INDEX_INPUT_PHRASES
     assert "checkpoint-due" in INPUTS and INPUTS["checkpoint-due"].phrase
     assert INDEX_INPUT_PHRASES["checkpoint-due"]
+
+
+def test_a_types_name_stands_for_the_stages_and_never_for_a_mode_of_the_run_alone():
+    of_run = [m.value for m in MODES.values() if m.of_run]
+    assert of_run == ["learning-assessment"] and MODES["learning-assessment"].type is ContourType.LEARNING
+    assert "learning-assessment" not in MODE_DIMENSION.groups["learning"]
+    assert [*PROJECT_MODES] == [m for m in MODES if m not in of_run]
+    assert {m for group in MODE_DIMENSION.groups.values() for m in group} == set(PROJECT_MODES)

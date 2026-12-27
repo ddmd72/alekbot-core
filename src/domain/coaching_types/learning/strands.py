@@ -14,7 +14,8 @@ instruction, and names the page that holds more.
 | `homework` | of the lessons without a call of their own: what came of the homework set last, or that nothing is recorded of it yet; or that it was written at a close and is not given, or not surely (`homework_kept.py`); with a lesson open, in which the last lessons are not shown, only the second, with the homework's words |
 | `on_hold` | the phrases on hold (`item_clock.py`): put right in a talk, and not said right in a call since. Whoever writes a call's sheet can let one be needed there |
 | `call_sheet` | of the sheet of the open lesson's call what it is for and what it looks for, or that there is none yet; with none open the same of the sheet that waits (`lesson_sheet.sheet_waiting`), and which of those things have nothing on record since that day. Whole it stands where nothing is cut (`whole_call_sheet`): whoever is in the talk wrote it, and it is as long as the rest of the summary |
-| `lesson` | with a lesson open, only what touches it: a check due on a form of its line, or on one its plan works on beside it; how the words its plan works on were answered today; the words added in it, and those answered today |
+| `lesson_forms` | with a lesson open, a check due on a form of its line, or on one its plan works on beside it |
+| `lesson` | with a lesson open, how the words its plan works on were answered today; the words added in it, and those answered today |
 
 How a word was answered stands in `words.md` and never in the evidence, so the kernel says nothing of the words of a
 lesson's plan (`NamedThings.own_ledger`), and this section does.
@@ -51,7 +52,7 @@ Public interface:
     beside_line(facts, line) -> str                         what a plan line that waits for a call alone says of it; "" for none
     waiting_homework(facts) -> Optional[SittingRecord]      the lesson whose homework has nothing recorded of it
     homework_words(lesson) -> str                           the homework it set, quoted, cut at a word
-    words, forms, kinds_of_work, homework, on_hold_words, call_sheet, whole_call_sheet, lesson(facts) -> str       a section's text, "" for none
+    words, forms, kinds_of_work, homework, on_hold_words, call_sheet, whole_call_sheet, lesson_forms, lesson(facts) -> str       a section's text, "" for none
     Tasks(things)(facts) -> str                                       the same
 """
 from __future__ import annotations
@@ -575,16 +576,21 @@ def _lesson_words(facts: Facts, added: Set[str], touched: Tuple[str, ...]) -> Li
             f"others {others}" if others and planned else others]
 
 
-def lesson(facts: Facts) -> str:
+def lesson_forms(facts: Facts) -> str:
     standing = facts.standing
     held = standing.open_sitting if standing is not None else None
     if standing is None or held is None:
         return ""
     line = LESSON_THINGS.ids(standing.fields_of(held.line) or {}) if isinstance(held.line, SittingLine) else ()
-    touched = standing.touched or ()
-    return "\n".join(p for p in (
-        _block("FORMS", _lesson_forms(facts, line, touched), page=ITEMS_FOLDER),
-        _block("WORDS", _lesson_words(facts, set(held.record.get("words") or ()), touched), page=WORDS_PAGE)) if p)
+    return _block("FORMS", _lesson_forms(facts, line, standing.touched or ()), page=ITEMS_FOLDER)
+
+
+def lesson(facts: Facts) -> str:
+    standing = facts.standing
+    held = standing.open_sitting if standing is not None else None
+    if standing is None or held is None:
+        return ""
+    return _block("WORDS", _lesson_words(facts, set(held.record.get("words") or ()), standing.touched or ()), page=WORDS_PAGE)
 
 
 @dataclass(frozen=True)

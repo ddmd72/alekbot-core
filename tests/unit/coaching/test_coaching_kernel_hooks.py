@@ -12,7 +12,8 @@ import pytest
 
 from src.composition.coaching_setup import coaching_run_hooks
 from src.domain.coaching import coaching_tool_texts as texts
-from src.domain.coaching.registry import CoachingRegistry
+from src.domain.coaching.registry import CoachingRegistry, TypeRegistration
+from src.domain.coaching.validation import TypeAssets
 from src.domain.coaching_hooks import ProjectRun, ProjectRunHooks, ProjectView, RunStart, joined_run_hooks
 from src.domain.llm import ToolCall
 from src.domain.project_turn_keys import RECORD_DAY_KEY, SPOKEN_TURN_KEY
@@ -402,3 +403,20 @@ async def test_a_runs_start_says_whether_a_sitting_is_open(kit):
         return RunStart()
     joined = joined_run_hooks(hooks, ProjectRunHooks(run_start=type_part))
     assert (await joined.run_start(VIEW, _run())).sitting_open is True
+
+
+async def test_a_runs_start_gives_the_mode_its_type_says_a_run_has_now(kit):
+    await kit.store.create_root(USER, SLUG, ROOT)
+    asked = []
+
+    def mode_now(facts):
+        asked.append(facts.day)
+        return "toy-mode"
+    typed = CoachingRegistry.build([TypeRegistration(replace(toy.descriptor(), mode_now=mode_now),
+                                                     assets=TypeAssets(toy.SKILLS, toy.TEXTS))])
+
+    async def type_part(project, run):
+        return RunStart()
+    hooks = joined_run_hooks(coaching_run_hooks(typed, kit.store, {}), ProjectRunHooks(run_start=type_part))
+    assert (await hooks.run_start(VIEW, _run())).mode == "toy-mode" and len(asked) == 1
+    assert (await coaching_run_hooks(REGISTRY, kit.store, {}).run_start(VIEW, _run())).mode is None

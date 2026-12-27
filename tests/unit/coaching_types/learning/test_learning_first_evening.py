@@ -3,7 +3,7 @@ declarations and the kernel's write tool: what the learner types counts for writ
 chat counts for speaking, and the intake still concludes, with speaking not shown; a call's text gives the speaking
 sample later. Learning is not registered, so nothing here runs live. Every value is invented."""
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
@@ -17,6 +17,7 @@ from src.domain.coaching.run_kind import RunKind
 from src.domain.coaching.step_at_work import progress
 from src.domain.coaching.store_schema import StoreSchema
 from src.domain.coaching.summary import render_summary
+from src.domain.coaching_types.learning.steps import CALLS_READ, READING_TASKS, WRITING_TASKS
 from src.services.coaching.after_write import AfterWriteDispatch
 from src.services.coaching.programme_reader import ProgrammeReader
 from src.services.coaching.write_service import CoachingWriteService
@@ -28,6 +29,8 @@ from tests.unit.coaching_types.learning.test_learning_descriptor import LEARNING
 TYPED = "Texto de prueba, escrito."
 SAID = "Línea uno de prueba.\nLínea dos de prueba."
 SKILLS = ("listening", "reading", "speaking", "writing")
+
+CALL_READ = {"task": "Toy task"}
 
 
 class Course:
@@ -44,8 +47,22 @@ class Course:
                           turn=TurnRef(f"t-{self.turns}", 1, 0, 1), turn_text=TYPED)
         return await self.writes.write(replace(run, **changes), {"step": step, "records": list(records)})
 
-    async def samples(self):
-        inp = await ProgrammeReader(self.store, self.registry, {}).read(USER, SLUG, "learning", DAY, DAY)
+    async def typed_tasks(self):
+        """The intake's tasks of reading and of writing, all tried."""
+        for skill, times in (("reading", READING_TASKS), ("writing", WRITING_TASKS)):
+            tried = await self.write(*(item("observe", kind="learning:can_do_attempt", fields={
+                "can_do": f"toy-can-do-{n}", "skill": skill, "help": "alone"}) for n in range(times)))
+            assert not tried.failed, tried.text
+
+    async def calls_read(self):
+        """The intake's calls, each with its text and with what its review writes of it."""
+        for n in range(CALLS_READ):
+            read = await self.write(item("observe", kind="learning:call_result", quote="linea uno de prueba",
+                                         fields=CALL_READ), file_id=f"toy-intake-call-{n}", file_text=SAID)
+            assert not read.failed, read.text
+
+    async def samples(self, day=DAY):
+        inp = await ProgrammeReader(self.store, self.registry, {}).read(USER, SLUG, "learning", day, day)
         items = progress("intake", LEARNING, inp.facts, inp.epoch, inp.evidence, None)
         return {i.name.rsplit(":", 1)[-1]: i.state.value for i in items if i.name.startswith("learning:sample:")}
 
@@ -84,19 +101,24 @@ async def test_a_mistake_without_its_quote_is_told_the_source_of_its_own_skill(c
 
 
 async def test_the_intake_concludes_with_speaking_not_shown_and_a_call_gives_the_sample_later(course):
+    await course.typed_tasks()
     for skill in ("listening", "reading", "writing"):
         placed = await course.write(item("set", attribute="learning:level", key=skill, fields={"value": "A1"}))
         assert not placed.failed, placed.text
     await course.write(item("set", attribute="learning:first_language", fields={"value": "other"}), *TOLD)
     early = await course.write(item("set", attribute="bound_for", value="goals", why="Correction: intake is done"))
     assert early.failed and "learning:level:speaking" in early.text
-    said = await course.write(item("set", attribute="learning:level", key="speaking", standing="not_shown"),
-                              item("set", attribute="bound_for", value="goals", why="Correction: intake is done"))
-    assert not said.failed, said.text
+    end = (item("set", attribute="learning:level", key="speaking", standing="not_shown", why="Correction: no call came"),
+           item("set", attribute="bound_for", value="goals", why="Correction: intake is done"))
+    hasty = await course.write(*end)                                                    # the evening of the tasks
+    assert hasty.refused == 1 and "not on record: calls with Lelik that were read, 0 of 3. They" in hasty.text
+    next_day = MORNING + timedelta(days=1)
+    said = await course.write(*end, now=next_day)
+    assert not said.failed and said.refused == 0, said.text
     call = await course.write(_sample("speaking", quote="linea uno de prueba"),
-                              _sample("writing", quote="linea dos de prueba"), file_id="toy-call-1", file_text=SAID)
+                              _sample("writing", quote="linea dos de prueba"), file_id="toy-call-1", file_text=SAID, now=next_day)
     assert call.refused == 1 and "with skill writing is not taken from a file_quote source; it takes turn" in call.text
-    assert (await course.samples())["speaking"] == "done"
+    assert (await course.samples(DAY + timedelta(days=1)))["speaking"] == "done"
 
 
 async def test_a_label_and_a_sample_are_taken_as_the_tool_invites_them(course):
@@ -145,6 +167,8 @@ async def test_the_labels_are_looked_for_while_the_intake_is_at_work_and_one_is_
     reader = ProgrammeReader(course.store, course.registry, {})
     await reader.read(USER, SLUG, "learning", DAY, DAY)
     assert asked == [("learning:item_label", 1)]
+    await course.typed_tasks()
+    await course.calls_read()
     goals = await course.write(*PLACED, *TOLD, item("set", attribute="bound_for", value="goals"))
     assert not goals.failed, goals.text
     asked.clear()
@@ -155,3 +179,16 @@ async def test_the_labels_are_looked_for_while_the_intake_is_at_work_and_one_is_
 async def test_a_name_without_its_package_is_told_as_it_is_stored(course):
     answer = await course.write(item("set", attribute="item_label", key="G01:writing", value="shaky"))
     assert answer.failed and "no attribute 'item_label'; name it as it is stored: learning:item_label" in answer.text
+
+
+@pytest.mark.parametrize("language", [{"value": "other", "name": "Toylang"}, {"value": "es"}])
+async def test_an_attempt_at_a_can_do_is_taken_in_a_course_with_a_pack_and_without_one(course, language):
+    def tried(skill, help_="not_done", **more):
+        return item("observe", kind="learning:can_do_attempt", fields={"can_do": "toy-own-name", "skill": skill, "help": help_}, **more)
+
+    await course.write(item("set", attribute="learning:language", fields=language), step="start")
+    typed = await course.write(tried("reading"), tried("writing", "alone"))
+    call = await course.write(tried("speaking", quote="linea uno de prueba"), file_id="toy-call-1", file_text=SAID)
+    assert not typed.failed and not call.failed, typed.text + call.text
+    held = (await course.store.evidence_since(USER, SLUG, DAY, ("learning:can_do_attempt",))).records
+    assert [e.fields["skill"] for e in held] == ["reading", "writing", "speaking"]
