@@ -973,3 +973,19 @@ async def test_a_meeting_of_the_intake_is_called_that_in_the_texts_and_trial_whe
     recorded = await turn.lesson("record", evidence=[verdict("G01")])
     assert "the meeting of the intake" in recorded.result_str.casefold()
     assert "trial lesson" not in opened.result_str + recorded.result_str + turn.note
+
+
+async def test_in_the_intake_a_phrase_or_its_sheet_opens_no_meeting_and_the_tutors_open_does(kit_db):
+    world = await LessonWorld(kit_db).begin(lines=(), bound_for="intake")
+    turn = await world.turn()
+    kept = await world.phrase(turn, "Toy phrase one")
+    assert not kept.failed and texts.phrase_alone(texts.REASON_IN_INTAKE) in kept.result_str
+    sent = await turn.tool(**SHEET)
+    assert len(sent.delivery_items) == 1 and texts.sheet_alone(texts.REASON_IN_INTAKE) in sent.result_str
+    assert world.lessons() == []
+    await world.wrote(turn.lesson("open"))
+    during = await world.phrase(turn, "Toy phrase two")
+    [meeting] = world.lessons()
+    assert not during.failed and texts.REASON_IN_INTAKE not in during.result_str
+    assert (meeting["line"], meeting["origin"], meeting["status"]) == ("trial", "intake", "open")
+    assert meeting["record"]["words"] == ["W2"]

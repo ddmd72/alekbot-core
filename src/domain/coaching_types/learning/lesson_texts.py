@@ -172,6 +172,7 @@ REASON_NO_PLAN: Final[str] = ("there is no unit plan in force yet, and a lesson 
 REASON_NO_LINE: Final[str] = ("every line of the unit's plan has been taught: the unit's end comes next, written by step "
                               "`unit_end`. To go over a line again first, name it in line")
 REASON_NO_TRIAL: Final[str] = "a meeting without a line belongs to the intake; leave line out for the next line of the plan"
+REASON_IN_INTAKE: Final[str] = "the course is in its intake, and a meeting of the intake opens by `lesson`, action open, alone"
 REASON_SAY_LINE_RAN: Final[str] = "say line_ran, whether the line was run to its end that day"
 REASON_STORE: Final[str] = ("the lesson's record could not be written right now; send the same call once more, without its "
                             "evidence")

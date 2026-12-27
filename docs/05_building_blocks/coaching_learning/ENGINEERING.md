@@ -59,7 +59,7 @@ except for their import paths, but for the first group (P16a):
   next, each defined once; the words of a day: the round, the one easy word of a quiet day, another each day (with none
   due, `practice.py` gives one phrase of a recent lesson), the stuck ones; how the words go: due, due some days ago,
   new, failing, answered on the last day any was), `homework_kept.py` (whose homework an answer is about, for a lesson
-  from before every one had its call and for the trial), `lesson_size.py` (how much the last lessons held, beside the
+  from before every one had its call and for a meeting of the intake), `lesson_size.py` (how much the last lessons held, beside the
   length agreed), `ask_once.py` (the one-time question of a line, until it is marked asked), `practice.py` (what the
   daily message practises, by the day plan's row: the words with the way each is asked and the page of their meanings,
   and on an ordinary day how they go), `views.py` (the summary's sections and the runs each stands in; the plan run has
@@ -174,7 +174,7 @@ desk per run; its docstring is the table of every action in every state of the e
   next is taken as it comes. That it was asked lives on the desk, one a run, so a turn run again is asked anew. The phrase
   sheet sent after a close that came back goes out and closes nothing: one answer says one thing of the lesson. When no
   second close comes, the fold ends the lesson once they are quiet. A sheet that does not hold is refused by itself and the lesson closes all the same. A lesson
-  whose call is in already owes neither, and an old lesson and the trial never do.
+  whose call is in already owes neither, and an old lesson and a meeting of the intake never do.
 - **The task stands in the goodbye.** The learner may ring the moment the talk is over, so nothing of it waits five
   minutes any more. What it says is one text for the tutor and the fold (`call_task_texts.py`): how to ring and to send as
   fact, and no phrase to have ready that the sheet looks for. Whether the lesson counts with the call is not in it: the
@@ -184,7 +184,7 @@ desk per run; its docstring is the table of every action in every state of the e
   it is done. A lesson with the field `call` is left out of what a typed answer to homework may be about
   (`homework_kept.answered_of`): "I did it" settles nothing. Once the call is in the homework is done
   (`homework_kept.homework_is_in`): a task still kept for the morning is not posted, and none is asked for or taken,
-  whoever ends the lesson. A lesson from before, and the trial, go on as they were.
+  whoever ends the lesson. A lesson from before, and a meeting of the intake, go on as they were.
 - **A lesson is planned by what the last ones held.** While none is open the chat and the plan run show, for the last
   three, the learner's messages, the parts finished of those planned, the new phrases and who ended it, beside
   `learning:lesson_length` (`lesson_size.py`; the count is the kernel's `SittingRecord.messages`, the opening message
@@ -210,14 +210,14 @@ desk per run; its docstring is the table of every action in every state of the e
   aloud. Until then the lesson is `partial` with no flag: held, and only its call missing. Sending the lesson's phrase
   sheet closes the lesson and says nothing of the line, since code may send it into a silence: the answers and the call
   decide, as after any end nobody spoke. The coach's own `cut_short` is a judgement, and holds the line. A line that names
-  nothing, and the trial, are covered by any answer or phrase of the lesson.
+  nothing, and a meeting of the intake, are covered by any answer or phrase of the lesson.
 - **`call` is written by code alone.** The kernel writes `owed` with the first write of every new lesson of a plan line,
   whoever opens or reports it (`LineRule.owes`), so a lesson opened for one saved phrase is no way round the need; the
   call's desk writes `in`. A record without the field is of before there was one and owes nothing: that is the only
   switch between old and new.
 - **A lesson of a line is opened with the tutor's plan and the sheet of its call** (`lesson_plan`, the kernel's piece;
   `coaching/ENGINEERING.md`, "A sitting's plan"; `call_sheet`, `lesson_sheet.sheet_schema`): refused without either, in
-  one sentence for both. So a call rung in the middle of the evening has its matter already. The trial takes no sheet. A
+  one sentence for both. So a call rung in the middle of the evening has its matter already. A meeting of the intake takes no sheet. A
   lesson code opened, by a phrase or a sheet, takes both with a later action; the same fields change them, and the sheet
   before is not kept. One reported whole keeps no plan, and the answer says so. The desk checks nothing of it: it hands
   it on with the ids Learning vouches for (`known`: the learner's words, read only when a plan came, and what the packs
@@ -267,14 +267,15 @@ desk per run; its docstring is the table of every action in every state of the e
 - **The day's answers find their lesson in any order.** Answers written before the lesson is opened or reported, by this
   tool or by `coaching`, are its own (the kernel's `_evidence`), and an answer goes to the line that names its item,
   whichever lesson was open: a closed lesson keeps from a later one of that day only what its line takes
-  (`LESSON_BOX.rule.takes`, the kernel's), by the plan version that line ran; a trial and a lesson of another unit keep
+  (`LESSON_BOX.rule.takes`, the kernel's), by the plan version that line ran; a meeting of the intake and a lesson of another unit keep
   everything. An answer written after a lesson's close counts for it only by a `record`, a
   `close` or a `report` in the same turn.
 - **A call about a line touches that line only.** A report that names one is of that day's lesson on it, or writes one; a
   record or a close of another line than the open one is refused, its answers kept. An id in another case is
   the plan's own; one the line does not name is said to be beside it, with the line that does.
 - **A phrase added for a lesson, and tonight's sheet, open a lesson nobody opened** (origin `fallback`, flag
-  `fallback_open`); a phrase is on one lesson's record, also when a day has two. Neither is ever lost to a failure of the
+  `fallback_open`), but in the intake: a meeting of it opens by the tutor's `open` alone, and the phrase is kept on no
+  lesson. A phrase is on one lesson's record, also when a day has two. Neither is ever lost to a failure of the
   lesson: it is logged and said.
 - **A lesson closed today is judged again** by a `record`, a `close` or a `report`; an amendment never moves the course
   back, so a line that was done and is then said to be cut short is taken up by opening it by name, and the answer says
