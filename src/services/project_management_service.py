@@ -242,9 +242,16 @@ class ProjectManagementService:
             return None
         return ProjectPlace(ProjectPlaceKind.UNBOUND, platform, channel_id, channel_type)
 
-    def catalogue_text(self) -> str:
-        """The built types and modules as the specialist reads them."""
-        return render_catalogue(self._packages)
+    async def project_type_here(self, user_id: str, place: ProjectPlace) -> Optional[str]:
+        """The type of the project whose channel the turn is in; None in any other place."""
+        if place.kind is not ProjectPlaceKind.PROJECT or not place.slug:
+            return None
+        project = await self._store.get_project(user_id, place.slug)
+        return project.template if project is not None else None
+
+    def catalogue_text(self, project_type_here: Optional[str] = None) -> str:
+        """The built types and modules as the specialist reads them (`render_catalogue`)."""
+        return render_catalogue(self._packages, project_type_here)
 
     async def cost_table(self, user_id: str) -> CostTable:
         """The cost table against the owner's main Smart setting (read now)."""
