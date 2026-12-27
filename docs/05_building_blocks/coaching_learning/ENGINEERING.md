@@ -593,7 +593,7 @@ cards `many-mistakes` and `text-to-send` offer the same as options). The task fo
 takes no question, offer or news. The plan gives each line a shape and says which items are thought known; both are
 proposals and stand in fields of the line in free words, since no declared line field holds them. Step `sitting` has no
 text of its own: an open lesson's anchor names `coach-lesson`, and before one opens the summary's line after the next
-line does (in the intake, for the trial, `coach-intake` does). What every step shares (how the learner is spoken to and
+line does. A meeting of the intake (the stored line `trial`) is run by `coach-intake`: open or not, the state names no other text for it. What every step shares (how the learner is spoken to and
 what they are never told, where the record is silent, a refused write, what goes first, a request, a pause) is not
 repeated in the nine: it is the kernel's common text, `src/skills/projects/coaching/SKILL.md`, which a registered
 coaching type's procedure carries (RFC §5.5.6). **The nine are marked `programme: true`**: were Learning not registered,

@@ -895,7 +895,8 @@ whether its text is in front of the model; the model never has to remember any o
    bodies the outgoing history holds in this generation and passes their names to hook 1 (§5.7). The summary's first
    line is then, for each step at work with a skill: "step at work: `intake`. Its text, `coach-intake`, is shown above:
    act by it." or "… `coach-intake` is NOT in this conversation: call `use_skill coach-intake` before you answer." An
-   open sitting of a box declared `held` (Learning's lesson) gets the same line for its box skill, first. Before one
+   open sitting of a box declared `held` (Learning's lesson) gets the same line for its box skill, first; one of the intake, which runs no line of a plan, is run
+   by the intake's own text, and the step's line names it already. Before one
    opens, the line after the unit plan's next line says where the text of the box that makes sittings is (P17), for step
    `sitting` has none of its own. Only the chat run kind carries these lines. While a pause or an end span covers the
    day the steps wait (P16h): one line stands for theirs, with the state, the span's key, that a first answer after a

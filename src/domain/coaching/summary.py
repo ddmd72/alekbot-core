@@ -2,7 +2,8 @@
 records on every run of a coaching project and never stored. Pure: stdlib and domain.
 
 What it holds, by run kind (the kernel's sections; a type's sections follow, each within its byte budget):
-- **chat**: the anchor lines first (an open sitting of a `held` box, then each step at work that has a skill: whether
+- **chat**: the anchor lines first (an open sitting of a `held` box, by the box's text, but one of the intake by the
+  intake's own, which its step's line names already; then each step at work that has a skill: whether
   its text is in this generation, from the skill names the host saw; while a pause or an end covers the day the steps
   wait, and one line naming the state, its span and the write that ends it stands for theirs), one sentence on how to
   read what follows, the re-run note on a turn's later attempt, the failed line while the plan check in force failed or
@@ -73,8 +74,8 @@ from .check_run import overdue
 from .descriptor import TypeDescriptor
 from .extension.views import SummarySection
 from .facts import Facts
-from .names import (AVAILABILITY, BOUND_FOR, COMMON_TEXT, DIRECTION, GOALS, PLAN, PLAN_CHECK, PLATEAU,
-                    PROGRAMME_PLAN, REPLAN_TRIGGER, RETURN_ENTRY, REVIEW, UNCHECKED, UNIT, UNIT_END, UNIT_PLAN,
+from .names import (AVAILABILITY, BOUND_FOR, COMMON_TEXT, DIRECTION, GOALS, INTAKE, PLAN, PLAN_CHECK, PLATEAU,
+                    PROGRAMME_PLAN, REPLAN_TRIGGER, RETURN_ENTRY, REVIEW, TRIAL_LINE, UNCHECKED, UNIT, UNIT_END, UNIT_PLAN,
                     UNIT_PLAN_ATTR, WEEKDAYS, EntryStatus)
 from .plan_check import CheckState
 from .plan_due import PlanDue, plan_due
@@ -154,7 +155,11 @@ def _anchor_lines(inp: SummaryInput, steps: Tuple[str, ...]) -> List[AnchorShown
     for sitting in inp.open_sittings:
         box = next((b for b in inp.descriptor.boxes if b.id == sitting.box), None)
         if box is not None and box.held and box.texts:
-            shown.append(AnchorShown(f"box:{box.id}", box.texts[0], box.texts[0] in inp.skill_names))
+            own = _own_text(inp, INTAKE) if sitting.line == TRIAL_LINE else ""      # the box's text runs a line of a plan
+            if not own:
+                shown.append(AnchorShown(f"box:{box.id}", box.texts[0], box.texts[0] in inp.skill_names))
+            elif own not in {_own_text(inp, step) for step in steps}:
+                shown.append(AnchorShown(f"box:{box.id}", own, own in inp.skill_names))
     for step in steps:
         skill = _own_text(inp, step)
         if skill:

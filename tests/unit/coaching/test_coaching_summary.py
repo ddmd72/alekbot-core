@@ -597,3 +597,23 @@ async def test_a_day_message_carries_the_next_line_cut_and_the_engagement(world)
     lines = summary.text.split("\n")
     assert any(line.startswith(texts.NEXT_LINE) and "toy stand" in line for line in lines)
     assert any(line.startswith("HOW") and 'engagement "toy keen"' in line for line in lines)
+
+
+async def test_an_open_sitting_of_the_intake_is_run_by_the_intakes_text_and_the_state_names_no_other(world):
+    await _bound_to_intake(world)
+    trial = replace(sitting(), line="trial")
+    intake = render_summary(await _input(world, open_sittings=(trial,)), RunKind.CHAT)
+    assert [(a.name, a.skill) for a in intake.anchors] == [("intake", "toy-intake")]
+    assert "toy-session" not in intake.text
+    inp = await _input(world, open_sittings=(trial,))
+    bound = replace(inp.facts.value("bound_for"), fields={"value": "sitting"})      # the step moved on, the sitting did not
+    moved = render_summary(replace(inp, facts=replace(inp.facts, anchors={}, latest_evidence={}, values={
+        **inp.facts.values, "bound_for": (bound,)})), RunKind.CHAT)
+    assert [(a.name, a.skill) for a in moved.anchors] == [("box:toy:session", "toy-intake")]
+
+
+async def test_a_sitting_of_the_intake_of_a_type_with_no_text_for_it_keeps_its_boxs(world):
+    inp = await _input(world, open_sittings=(replace(sitting(), line="trial"),))
+    steps = replace(inp.descriptor.steps, uses=tuple(u for u in inp.descriptor.steps.uses if u.step != "intake"))
+    bare = render_summary(replace(inp, descriptor=replace(inp.descriptor, steps=steps)), RunKind.CHAT)
+    assert [(a.name, a.skill) for a in bare.anchors] == [("box:toy:session", "toy-session")]
