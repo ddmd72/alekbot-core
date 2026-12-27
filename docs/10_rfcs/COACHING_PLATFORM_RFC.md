@@ -501,7 +501,7 @@ One tool, five ops, always `records: [ … ]` and a required `step` (the step ev
     what a pause's entry left open and the client says later that day, nor the first `phase` or `bound_for` a step writes
     after the step `plan_check` answered a check's findings that day: the checked plan's mend). A refusal gives every reason that needs no read;
   - *kept, flagged*: a concluder's write citing no evidence of a gate page's window (`uncited_conclusion`);
-  - *kept, not applied*: a standing from a non-concluder → provisional;
+  - *kept, not applied*: a standing from a non-concluder → provisional; `not_shown` where this epoch has found a value;
   - *no-op*: an identical item in the same turn, any attempt; a quote of a file already in the record with the same
     file, kind, fields and words, in any run (P16d).
   A cap passed, an unresolved secondary reference and an outline that does not parse are answered as done, never

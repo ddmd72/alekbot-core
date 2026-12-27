@@ -50,7 +50,7 @@ the engine (P13) and the plan checker (P15) follow.
 | `registry.py`, `validation.py` | `CoachingRegistry.build`: descriptor and resolved switches per package id, and every problem of §5.5.10; `services_problems`, a type's services against its descriptor |
 | `evidence_sources.py` | where a piece of evidence may come from: the kind's sources, the modalities of the client's turns, `sources_by`; read by `observe` and by the progress of a checklist |
 | `switches.py` | the frozen `Switches` (id and reader per field); a type's overrides by `dataclasses.replace` |
-| `merge.py`, `anchors.py` | field merge and M3; the anchors projection updated per write; `exit_anchor`, the one anchor that ends a step's due |
+| `merge.py`, `anchors.py` | field merge and M3 (`not_shown` replaces nothing found in its own epoch); the anchors projection updated per write; `exit_anchor`, the one anchor that ends a step's due |
 | `breaks.py`, `status.py` | pause spans parsed and refused; the computed status and the span that gives it (`status_span`), an end span's `resumes_on` read as a pause's |
 | `ladder.py`, `day_plan.py` | the silence ladder (Learning's PoC ladder moved here); the day plan's one row |
 | `sittings.py` | the sitting rule applied: sequence numbers, feed, close, settle, a pause's close, a late report, an amendment, the pointer. Its docstring is the table of what each step does to the open sitting, the pointer and the line, and the five invariants; `advance` is the one place a sitting moves the pointer |

@@ -67,3 +67,11 @@ def test_a_day_that_has_come_is_answered_by_the_next_judgement_that_names_none(h
     due = SimpleNamespace(due_field="again")
     assert day_answered(due, held, given, day) == answered
     assert day_answered(SimpleNamespace(due_field=""), held, given, day) is None     # an attribute with no due day
+
+
+@pytest.mark.parametrize("found", ["provisional", "stated", "tested"])
+def test_not_shown_takes_the_place_of_nothing_that_was_found_in_the_same_epoch(found):
+    held, nothing = Standing(found, "epoch-1", "intake"), Standing("not_shown", "epoch-1", "intake")
+    assert not m3_replaces(LEVEL, held, nothing)
+    assert m3_replaces(LEVEL, held, Standing("not_shown", "epoch-2", "intake"))      # a new intake looks anew
+    assert m3_replaces(LEVEL, nothing, held) and m3_replaces(LEVEL, nothing, nothing)

@@ -1847,3 +1847,13 @@ async def test_a_reference_to_an_item_the_call_refused_is_said_in_the_answer(wor
         "set", attribute="toy:level", fields={"grade": 2}, cites=["$seen"], why="correction: it rests on this drill"))
     assert not again.failed and "points at no record" not in again.text, again.text
     assert tuple((await world.current("toy:level")).cites) == ("ev-1",)
+
+
+async def test_a_later_evening_of_an_intake_that_saw_nothing_leaves_what_an_earlier_one_found(world):
+    await _bound_for(world, "intake")
+    await world.write("intake", item("set", attribute="toy:level", fields={"grade": 2}))
+    said = await world.write("intake", item("set", attribute="toy:level", standing="not_shown"),
+                             run=world.run("t-2", days=1))
+    assert not said.failed and texts.STANDING_WEAKER in said.text
+    level = await world.current("toy:level")
+    assert (level.standing, dict(level.fields), level.epoch) == ("provisional", {"grade": 2}, "epoch-1")
