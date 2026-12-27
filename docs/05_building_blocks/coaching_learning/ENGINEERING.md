@@ -738,8 +738,8 @@ ladder and in `word_leech.py`.
   and the text; "I would rather not say" is written in its place and counts; on a situation it goes with an `outcome`, which keeps it
   out of the summary's list and of the intake call's task. No other step takes the course past an open intake. The order and the way of asking are the coach's.
   The intake also ends with what they did, counted since it began: `READING_TASKS`, `WRITING_TASKS` and `CALLS_READ`. A skill short
-  of its count is closed by its `learning:level` written on a later day than the last task of any skill: a level where something of the
-  skill is on record, `not_shown` always. A beginner ends by the same rule.
+  of its count is closed by its `learning:level` written on a later day than the last task of any skill: a level where any evidence of the
+  skill is on record since the intake began (a sample or a verdict too, which are not counted), `not_shown` always. A beginner ends by the same rule.
 - **While a course is in its intake, practice rests** (`StepUse.rests`, declared in `steps.py`): the state shows no words due, no
   checks of forms and no phrases on hold (`learning:words`, `learning:words_due`, `learning:forms`, `learning:lesson_forms`,
   `learning:on_hold`), and the morning message holds no practice: on a day with an invitation or a question,

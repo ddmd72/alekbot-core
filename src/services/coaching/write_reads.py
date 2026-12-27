@@ -179,7 +179,7 @@ class WriteReads:
         to = fields.get(VALUE_FIELD) or item.args.get("value")
         if INTAKE not in ending_steps(step, to, bound[0].fields.get(VALUE_FIELD) if bound else None, False):
             return HeldRead()
-        return await read_held(self._store, run.user_id, run.slug, items,
+        return await read_held(self._store, run.user_id, run.slug, items, d,
                                await latest_epoch(self._store, run.user_id, run.slug, date.min))
 
     # ------------------------------------------------------------------------- the plan check

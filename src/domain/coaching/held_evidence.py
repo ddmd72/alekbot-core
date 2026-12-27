@@ -6,8 +6,9 @@ section and the refusal of the write that ends the step, so the two never disagr
 
 - **What counts** is the item's evidence, managed or not, since the current epoch began: a second intake starts from nothing.
 - **Nobody is held for ever.** An item short of its count is closed by its belief, written on a later day than the last thing
-  any held item counted, or than the epoch began when nothing was: a value where some of the item's evidence is on record,
-  `not_shown` with or without any. One rule for every item and every value. The same evening does not do: a no said late may
+  any held item counted, or than the epoch began when nothing was: a value where anything they showed of it is on record
+  since the epoch began, `not_shown` with or without. What shows it is wider than what is counted: any evidence whose
+  `page_by` field names the belief's key, or that the item counts. One rule for every item and every value. The same evening does not do: a no said late may
   be a yes the next time, and the step would again end in one.
 - The belief is looked for in its log, since `not_shown` takes the place of nothing that was found (`merge.py`), and a client
   who showed something and will show no more is then as free to go on as one who showed nothing.
@@ -17,6 +18,7 @@ Public interface:
     HeldStand(item, have, met)                  .words: how it stands, for a line of text
     in_window(env, since) -> bool
     counted(item, descriptor, evidence, since) -> tuple of the evidence that counts for an item
+    held_kinds(items, descriptor) -> Tuple[str, ...]        the kinds of evidence it reads
     held_stands(items, descriptor, read) -> Tuple[HeldStand, ...]
 """
 from __future__ import annotations
@@ -75,6 +77,21 @@ def counted(item: ChecklistItem, descriptor: TypeDescriptor, evidence: Iterable[
                  and counts(kind, e.source.kind, e.source.modality, e.fields))
 
 
+def held_kinds(items: Iterable[ChecklistItem], descriptor: TypeDescriptor) -> Tuple[str, ...]:
+    """The kinds of evidence `held_stands` reads: those counted, and those that can show what a belief is of."""
+    counted_ = [item.name for item in items if item.held is not None]
+    split = [k.id for k in descriptor.vocabulary.evidence_kinds if any(f.name == descriptor.views.page_by for f in k.fields)]
+    return tuple(dict.fromkeys([*counted_, *split])) if counted_ else ()
+
+
+def _shows(belief: Held, descriptor: TypeDescriptor, read: HeldRead) -> bool:
+    """Whether anything on record since the epoch began is of the belief's key."""
+    kinds, page_by = {k.id: k for k in descriptor.vocabulary.evidence_kinds}, descriptor.views.page_by
+    return belief.key is not None and page_by is not None and any(
+        e.fields.get(page_by) == belief.key and in_window(e.envelope, read.began) and e.evidence_kind in kinds
+        and counts(kinds[e.evidence_kind], e.source.kind, e.source.modality, e.fields) for e in read.evidence)
+
+
 def held_stands(items: Iterable[ChecklistItem], descriptor: TypeDescriptor, read: HeldRead) -> Tuple[HeldStand, ...]:
     """How each held item of `items` stands."""
     held = [(item, item.held) for item in items if item.held is not None]
@@ -88,5 +105,5 @@ def held_stands(items: Iterable[ChecklistItem], descriptor: TypeDescriptor, read
     def closed(belief: Held, some: bool) -> bool:
         return any((v.attribute, v.key) == (belief.attribute, belief.key) and (some or v.standing == NOT_SHOWN) for v in since)
 
-    return tuple(HeldStand(item, len(records), len(records) >= item.count or closed(belief, bool(records)))
+    return tuple(HeldStand(item, len(records), len(records) >= item.count or closed(belief, bool(records) or _shows(belief, descriptor, read)))
                  for (item, belief), records in zip(held, found))

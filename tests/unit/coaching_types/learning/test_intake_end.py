@@ -171,3 +171,33 @@ async def test_a_second_intake_counts_only_what_came_since_it_began(intake):
     await intake.wrote(item("set", attribute=BOUND_FOR, value="intake", why="correction: said again"))   # opens no other
     await intake.wrote(*PLACED)
     assert (await intake.ends())[0] == ""
+
+
+@pytest.mark.parametrize("kind, fields", [
+    ("learning:sample", {"help": "alone"}), ("learning:verdict", {"item": "G01", "verdict": "right"}), ("learning:error", {"item": "G01"}),
+])
+async def test_any_evidence_of_a_skill_supports_its_level_and_counts_for_no_task(intake, kind, fields):
+    await intake.tried("reading", 5)
+    await intake.called(3)
+    await intake.wrote(item("observe", kind=kind, quote="Línea uno", fields={"skill": "writing", **fields}))
+    intake.world.night()
+    await intake.wrote(_shown("writing"))
+    refused, shown = await intake.ends()
+    assert refused == "" and "writing, 0 of 3, and no more is waited for" in shown
+
+
+async def test_evidence_of_another_skill_or_of_an_earlier_intake_supports_no_level(intake):
+    sample = item("observe", kind="learning:sample", quote="Línea uno", fields={"skill": "writing", "help": "alone"})
+    await intake.wrote(sample)
+    await intake.tried("reading", 5)
+    await intake.tried("writing", 3)
+    await intake.called(3)
+    assert (await intake.ends())[0] == ""
+    intake.world.night()
+    await intake.wrote(item("set", attribute=BOUND_FOR, value="intake"))
+    await intake.wrote(*PLACED)
+    await intake.tried("reading", 5)
+    await intake.called(3)
+    intake.world.night(2)
+    await intake.wrote(_shown("writing"))
+    assert "writing, 0 of 3" in (await intake.ends())[0]

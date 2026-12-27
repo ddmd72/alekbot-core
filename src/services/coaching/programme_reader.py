@@ -58,6 +58,7 @@ from ...domain.coaching.sitting_day import can_invite, missed_days
 from ...domain.coaching.standing import PointsRead, Standing
 from ...domain.coaching.strands import state_reads
 from ...domain.coaching.step_at_work import step_exit, steps_at_work
+from ...domain.coaching.held_evidence import held_kinds
 from ...domain.coaching.summary import SummaryInput
 from ...domain.coaching.switches import Switches
 from ...ports.coaching_store_port import CoachingStorePort
@@ -169,7 +170,7 @@ class ProgrammeReader:
         epoch = await latest_epoch(self._store, user_id, slug, floor) if INTAKE in at_work else None
         evidence = await self._window_evidence(user_id, slug, d, facts, at_work, floor, epoch)
         intake = d.steps.use(INTAKE)
-        held = await read_held(self._store, user_id, slug, intake.checklist if intake is not None else (), epoch, evidence)
+        held = await read_held(self._store, user_id, slug, intake.checklist if intake is not None else (), d, epoch, evidence)
         empty = [name for name in dict.fromkeys(self._wanted(d, at_work, ChecklistKind.ENTRIES))
                  if not (await self._store.values_by_key(user_id, slug, name, 1)).records]
         return SummaryInput(descriptor=d, switches=entry.switches, facts=facts, open_sittings=open_sittings,
@@ -285,7 +286,8 @@ class ProgrammeReader:
         kinds: List[str] = []
         since = None
         for step in at_work:
-            wanted = self._wanted(d, (step,), ChecklistKind.EVIDENCE)
+            use = d.steps.use(step)
+            wanted = [*self._wanted(d, (step,), ChecklistKind.EVIDENCE), *held_kinds(use.checklist if use is not None else (), d)]
             if not wanted:
                 continue
             kinds.extend(k for k in wanted if k not in kinds)

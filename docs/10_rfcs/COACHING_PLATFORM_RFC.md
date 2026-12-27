@@ -933,8 +933,8 @@ whether its text is in front of the model; the model never has to remember any o
    refused to every step on the same grounds, as it is to a `start` that would go past an intake never held; and an intake
    that binds a course bound for nothing yet is held to the start's list too (`write_rules.ending_steps`). That the client
    would rather not say is an answer, written in the item's place. **A held item short of its count** is closed by its belief
-   (`Held`), written on a later day than the last thing any held item counted: a value where some of that evidence is on
-   record, `not_shown` with or without. One rule for every item, read by the refusal and the summary alike (`held_evidence.py`),
+   (`Held`), written on a later day than the last thing any held item counted: a value where any evidence of its key is on
+   record since the epoch began, counted or not, `not_shown` with or without. One rule for every item, read by the refusal and the summary alike (`held_evidence.py`),
    so that no intake ends on one evening's talk and nobody is held for ever.
 7. **What is measured.** The run line records the anchor lines placed and whether the named skill was then loaded.
    The P18 rehearsal measures write recall offline (answers given against records written) over an intake that crosses

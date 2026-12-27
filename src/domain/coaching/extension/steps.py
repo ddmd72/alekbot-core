@@ -58,7 +58,7 @@ class ChecklistKind(str, Enum):
 class Held:
     """That a step does not end without an `EVIDENCE` item's `count`. What the client cannot or will not show must not hold
     them for ever, so the belief the evidence is for (`attribute`, `key`) closes the item when it is written on a later day
-    than the last thing any held item counted: a value where some of the evidence is on record, `not_shown` always."""
+    than the last thing any held item counted: a value where anything they showed of it is on record, `not_shown` always."""
 
     attribute: str
     key: Optional[str] = None
