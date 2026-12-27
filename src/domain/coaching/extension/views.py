@@ -97,7 +97,8 @@ class SummarySection:
     `outside` is False, and with one open only when `inside` is True (`strands.py`); there `Facts.standing.touched` tells
     it what the sitting's plan works on. With `always` it stands in every run that speaks to the client, those too that show
     no other section of a type: a small message of the day, and a reminder. `whole` is what the section says where nothing is
-    cut (`client/now.md`, the fold), for one whose own words are longer than every message should carry; None: the same."""
+    cut (`client/now.md`, the fold), for one whose own words are longer than every message should carry; None: the same. `kept`: it is
+    never cut, for a rule in a few fixed sentences of which a half would read as another rule."""
 
     id: str
     budget: int                                 # bytes
@@ -106,6 +107,7 @@ class SummarySection:
     inside: bool = False
     always: bool = False
     whole: Optional[Callable[[Facts, str], str]] = None
+    kept: bool = False
 
 
 @dataclass(frozen=True)

@@ -8,6 +8,7 @@ the kernel sets among its strands:
 | Section | Runs | What it says |
 |---|---|---|
 | `learning:now` | the chat, the day's message, a call's review | the stage; in the chat the levels held, the pace the learner last asked for in a call, and the slower pace after a break, the two paces alone with a lesson open |
+| `learning:marks` | the chat, and in fewer words a planning run; only while lessons are read once more after their fold, in a course whose pack has forms and phrases | that the reading says how these stand in writing, so the tutor labels none, whatever a step's text asks; what stays the tutor's. Without the instruction on `client/now.md` and in the fold, which has its own. A call's review is asked for no label, so it has no such line |
 | `learning:words_due` | a call's review | how many words are due today, or that it was not computed |
 | `learning:words`, `learning:kinds` | the chat, no lesson open | the words, the kinds of work (`strands.py`) |
 | `learning:forms` | the same, and an ordinary day's message | the checks of forms |
@@ -35,10 +36,12 @@ so. Text that a learner or the tutor wrote is quoted as data.
 
 Public interface:
     SECTIONS
-    views(layers, covers, things) -> Views                   layers: the names of the packs' first-language layers;
+    MARKS, MARKS_PLANNING, MARKS_ALONE               that text: the chat's, a planning run's, and what is true for every reader
+    views(layers, covers, things, lessons_read=False) -> Views                   layers: the names of the packs' first-language layers;
                                                      covers: `typical_mistakes.Cover` of each language they serve;
                                                      things: what the packs know of a line's things; the half-levels
-                                                     they have are those of the pages of a pack's parts
+                                                     they have are those of the pages of a pack's parts;
+                                                     lessons_read: whether the section `learning:marks` is there
 """
 from __future__ import annotations
 
@@ -71,6 +74,18 @@ SHEET_BUDGET: Final[int] = 2000             # what a call is for and six things,
 ASK_BUDGET: Final[int] = 900
 _CHAT, _CALL_REVIEW, _DAY = RunKind.CHAT.value, RunKind.CALL_REVIEW.value, RunKind.DAY_MESSAGE.value
 _NOW: Final[str] = "the course now:"
+MARKS_ALONE: Final[str] = (
+    "MARKS: how each form and phrase of the course (G and F ids) stands in writing is counted after the sitting from what the "
+    "learner wrote, by a reading that goes through the whole talk.")
+_NO_LABEL: Final[str] = "So write no `learning:item_label` for one in writing"
+_CONTRADICTS: Final[str] = "a second judge of the same words would only contradict it."
+MARKS: Final[str] = (
+    f"{MARKS_ALONE} {_NO_LABEL}, also where a step's text asks for it: {_CONTRADICTS} The reading also sets the day on which what "
+    "was missed in a lesson is checked again; where a text asks for its place on a later line, give it all the same. What the count needs from you is every "
+    "answer and mistake recorded with its item. Labels of other skills, and of spelling and sounds, stay yours, and so does "
+    "excusing an item.")
+MARKS_PLANNING: Final[str] = f"{MARKS_ALONE} {_NO_LABEL}, except to excuse it: {_CONTRADICTS}"
+MARKS_BUDGET: Final[int] = 900
 _PLANNING = RunKind.PLANNING.value          # decides what comes next as a chat does, and reads the same
 
 
@@ -133,6 +148,25 @@ SECTIONS: Final[Tuple[SummarySection, ...]] = (
 )
 
 
+@dataclass(frozen=True)
+class _Marks:
+    """Said only of a course with something to count: with no pack for its language no reading marks anything, and every label is
+    the tutor's."""
+
+    things: CourseThings
+    chat: str
+    planning: str
+
+    def __call__(self, facts: Facts, run_kind: str) -> str:
+        said = {_CHAT: self.chat, _PLANNING: self.planning}.get(run_kind, "")
+        return said if said and self.things.bricks_of(facts) else ""
+
+
+def _marks_section(things: CourseThings) -> SummarySection:
+    return SummarySection("learning:marks", MARKS_BUDGET, _Marks(things, MARKS, MARKS_PLANNING), inside=True, kept=True,
+                          whole=_Marks(things, MARKS_ALONE, MARKS_ALONE))
+
+
 SHEET_SECTION: Final[SummarySection] = SummarySection(
     "learning:call_sheet", SHEET_BUDGET, _In(strands.call_sheet, (_CHAT,)), inside=True, whole=_In(strands.whole_call_sheet, (_CHAT,)))
 
@@ -142,9 +176,11 @@ def _beside_line(facts: Facts, line: SittingLine) -> str:
         questions.beside_line(facts, line), call_unread.beside_line(facts, line), strands.beside_line(facts, line)) if said)
 
 
-def views(layers: Iterable[str], covers: Iterable[Cover] = (), things: CourseThings = CourseThings(())) -> Views:
+def views(layers: Iterable[str], covers: Iterable[Cover] = (), things: CourseThings = CourseThings(()),
+          lessons_read: bool = False) -> Views:
     tasks = SummarySection("learning:tasks", TASKS_BUDGET, _In(strands.Tasks(things)), outside=False, inside=True)
     held = {half for pack in things.packs for half in pack.halves}
     halves = tuple(half for half in HALVES if half in held)
-    return Views(pages=(mistakes_page(covers, halves), *pages(layers, halves, AnswersSince(things))), sections=(*SECTIONS, tasks, CALL_FOUND, UNREAD_CALL, SHEET_SECTION),
+    return Views(pages=(mistakes_page(covers, halves), *pages(layers, halves, AnswersSince(things))), sections=(
+        *SECTIONS[:1], *([_marks_section(things)] if lessons_read else []), *SECTIONS[1:], tasks, CALL_FOUND, UNREAD_CALL, SHEET_SECTION),
                  page_by="skill", state=StateView(reads=strands.READS), beside_line=_beside_line)

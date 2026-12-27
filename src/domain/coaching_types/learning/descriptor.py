@@ -10,7 +10,9 @@ it before it is uploaded; of the stored packs it is not, since a language that d
 the first layout have no layers to compare).
 
 Public interface:
-    descriptor(data) -> TypeDescriptor      ValueError naming what in the package's data does not fit
+    descriptor(data, lessons_read=False) -> TypeDescriptor      ValueError naming what in the package's data does not fit;
+                                            `lessons_read`: whether this process has lessons read once more after their fold
+                                            (`COACHING_TALK_READ`), which a section and a card go by
     descriptor_alone(data, pack) -> TypeDescriptor      over one stored pack, whatever the others: ValueError when the type
                                             refuses it. The start asks this of each pack before it takes it
     POLICY_OVERRIDES, PACK_PARTS (the names of a copy's parts, `pack.py`)
@@ -57,18 +59,18 @@ def _completed(box: Box, things: CourseThings) -> Box:
                                       known=KnownMark(ITEM_LABEL, KNOWN, LabelOf(things), reads=(LANGUAGE,))))
 
 
-def descriptor(data: TypeData) -> TypeDescriptor:
+def descriptor(data: TypeData, lessons_read: bool = False) -> TypeDescriptor:
     vocabulary = learning_vocabulary(data)
     if isinstance(data.packs, Mapping):
-        return _over(vocabulary, parse_packs(data.packs, data.load), every_value=True)
-    return _over(vocabulary, tuple(map(pack_of, data.packs)), every_value=False)
+        return _over(vocabulary, parse_packs(data.packs, data.load), every_value=True, lessons_read=lessons_read)
+    return _over(vocabulary, tuple(map(pack_of, data.packs)), every_value=False, lessons_read=lessons_read)
 
 
 def descriptor_alone(data: TypeData, pack: StoredPack) -> TypeDescriptor:
     return _over(vocabulary_with(data, (pack.code,)), (pack_of(pack),), every_value=False)
 
 
-def _over(vocabulary: Vocabulary, packs: Tuple[AnyPack, ...], *, every_value: bool) -> TypeDescriptor:
+def _over(vocabulary: Vocabulary, packs: Tuple[AnyPack, ...], *, every_value: bool, lessons_read: bool = False) -> TypeDescriptor:
     _check_first_languages(vocabulary, packs, every_value=every_value)
     covers = tuple((pack.code, language, layer.name) for pack in packs if isinstance(pack, Pack)
                    for layer in pack.layers for language in layer.languages)
@@ -76,8 +78,8 @@ def _over(vocabulary: Vocabulary, packs: Tuple[AnyPack, ...], *, every_value: bo
     # of its things is completed here, and so is the card that asks for a new form.
     things = CourseThings(tuple(pack for pack in packs if isinstance(pack, Pack)))
     boxes = tuple(_completed(box, things) if box.makes_sittings else box for box in BOXES)
-    return TypeDescriptor(package=PACKAGE, vocabulary=vocabulary, steps=STEPS, dues=DuesSpec(cards=cards(things)), boxes=boxes,
-                          views=views(dict.fromkeys(layer for _, _, layer in covers), covers, things), policies=POLICY_OVERRIDES, pack=pack_spec(packs),
+    return TypeDescriptor(package=PACKAGE, vocabulary=vocabulary, steps=STEPS, dues=DuesSpec(cards=cards(things, lessons_read)), boxes=boxes,
+                          views=views(dict.fromkeys(layer for _, _, layer in covers), covers, things, lessons_read), policies=POLICY_OVERRIDES, pack=pack_spec(packs),
                           predicates=PREDICATES, value_sets={TYPICAL_MISTAKES: things.mistakes},
                           hints_stay=True, writes_at_fold=True, fold_sets=FOLD_SETS, own_room=True,
                           value_rule=value_rule(things.packs), mode_now=mode_now)

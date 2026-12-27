@@ -20,7 +20,7 @@ from ..domain.project import Project, ProjectExecutionSetting
 from ..ports.prompt_content_store import PromptContentStore
 from ..services.coaching.plan_check_task import CheckerUnavailable, PlanChecker, ReadText, RunChecker
 from ..services.coaching.talk_read_task import AskModel
-from ..services.coaching_types.learning.fold_writes import READER_BRICKS, READER_LANGUAGE
+from ..services.coaching_types.learning.fold_writes import READER_BRICKS, READER_LANGUAGE, READER_NOTE
 from ..services.skill_file_resolver import SkillFileResolver
 from ..utils.logger import logger
 
@@ -59,11 +59,11 @@ def make_run_talk_reader(factory: Any, prompt_log: Optional[PromptContentStore] 
 
     async def run_talk_reader(user_id: str, account_id: str, slug: str, setting: ProjectExecutionSetting,
                               language: str, bricks: Sequence[str], talk: str,
-                              project_type: str = "") -> Dict[str, Any]:
+                              project_type: str = "", note: str = "") -> Dict[str, Any]:
         agent = await factory.build_coaching_talk_reader_agent(user_id)
         try:
             response: AgentResponse = await agent.process(talk_message(
-                user_id, account_id, slug, setting, language, bricks, talk, project_type))
+                user_id, account_id, slug, setting, language, bricks, talk, project_type, note))
         finally:
             await _flush(prompt_log, "CoachingTalkRead")
         if response.status is not AgentStatus.SUCCESS:
@@ -81,7 +81,7 @@ def build_talk_reader(factory: Any, prompt_log: Optional[PromptContentStore] = N
 
     async def ask(user_id: str, account_id: str, project: Project, request: TalkRequest) -> Mapping[str, Any]:
         return await run(user_id, account_id, project.slug, project.execution, request.given[READER_LANGUAGE],
-                         request.given[READER_BRICKS], request.text, project.template)
+                         request.given[READER_BRICKS], request.text, project.template, request.given.get(READER_NOTE, ""))
 
     return ask
 

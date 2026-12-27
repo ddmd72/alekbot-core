@@ -153,10 +153,10 @@ class CoachingTalkReaderAgent(BaseAgent):
 
 
 def talk_message(user_id: str, account_id: str, slug: str, setting: ProjectExecutionSetting, language: str,
-                 bricks: Sequence[str], talk: str, project_type: Optional[str] = None) -> AgentMessage:
+                 bricks: Sequence[str], talk: str, project_type: Optional[str] = None, note: str = "") -> AgentMessage:
     """The message the reading task sends: the project, its execution setting and type as read now, and the reader's
-    input. The task asks again by itself, so the call makes no transient retry of its own."""
-    text = "\n\n".join((f"The language: {language}", "\n".join(("# The bricks", *bricks)), f"# The talk\n{talk}"))
+    input; `note`: what the type says of this talk alone, before it. The task asks again by itself, so the call makes no transient retry of its own."""
+    text = "\n\n".join((f"The language: {language}", "\n".join(("# The bricks", *bricks)), *([note] if note else []), f"# The talk\n{talk}"))
     return AgentMessage.create(
         sender="coaching_talk_read_task", recipient=f"{AGENT_TYPE}_agent_{user_id}", intent=AgentIntent.QUERY,
         payload={"slug": slug, "setting": setting, "project_type": project_type, "text": text},

@@ -51,7 +51,7 @@ request whole or by its id alone.
 
 **Bounds** (§5.3.4, §5.3.7 item 5). The summary stays under `SUMMARY_MAX` (6,000) characters, a step's progress
 section at most `PROGRESS_MAX` (1,000). The anchor lines, the header, the line at hand, a
-sitting's plan and how it stands, today, the ids, the policies and the skipped count are never cut. Every other section
+sitting's plan and how it stands, today, the ids, the policies, the skipped count and a type's section that says so (`kept`) are never cut. Every other section
 (the re-run note, each progress section, the open re-plan triggers, each strand, the type's sections) is cut by the type sections' rule, in order: at its own budget (`*_MAX`, here and in
 `strands.py`; a type section's bytes from `views`) or at the room the summary has left, whichever is smaller; a cut section keeps the lines that fit and ends with one line saying so, `client/now.md` holds it
 whole, and `Summary.cut` names it for the run line. So the bound holds whatever the records hold, unless the never-cut
@@ -386,7 +386,8 @@ def _type_blocks(inp: SummaryInput, kind: RunKind, uncut: bool,
         render = section.whole if uncut and section.whole is not None else section.render
         text = render(inp.facts, kind.value).strip()
         if text:
-            blocks.append(_Block((text,), section.id, min(section.budget, SUMMARY_MAX), BYTES))
+            blocks.append(_Block((text,)) if section.kept else
+                          _Block((text,), section.id, min(section.budget, SUMMARY_MAX), BYTES))
     return blocks
 
 

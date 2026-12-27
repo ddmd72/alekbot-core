@@ -6,14 +6,37 @@ Each message stands under its number and who said it. A message and the answer t
 this sitting. The writer checks both again (`services/coaching/`); said here, the model does not spend its two quotes on them. The day's
 earlier words out of the archive (a turn with no id) are not shown: they are for the code that asks what was read before.
 
+What a lesson's messages do not prove is said beside the talk (`of_lessons`), by code and not in the reader's standing prompt: in an
+assessment a gap or a choice is a task whose answer is wanted evidence, and one reading may hold both.
+
 Public interface:
     talk_text(talk, reading) -> str
+    of_lessons(numbers) -> str                    `numbers`: the turns that are a lesson's; "" for none
 """
 from __future__ import annotations
+
+from typing import Collection, List
 
 from ...coaching.api import FoldTalk, TalkReading
 
 NOT_TYPED, NOT_OF_IT = "not typed", "not of this sitting"
+
+
+_OF_LESSONS = (
+    "# What is of a lesson\nThe learner's messages {which} were written in a lesson. There much is said right after the form was "
+    "explained, or chosen from forms on offer, or put into a gap. That shows the exercise was followed, not that the brick is there, so "
+    "in these messages it is no evidence for `right`; a mistake there is still a mistake.")
+
+
+def of_lessons(numbers: Collection[int]) -> str:
+    runs: List[List[int]] = []
+    for n in sorted(numbers):
+        if runs and n == runs[-1][1] + 1:
+            runs[-1][1] = n
+        else:
+            runs.append([n, n])
+    which = ", ".join(str(a) if a == b else f"{a} to {b}" for a, b in runs)
+    return _OF_LESSONS.format(which=which) if runs else ""
 
 
 def talk_text(talk: FoldTalk, reading: TalkReading) -> str:

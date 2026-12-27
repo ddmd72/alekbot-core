@@ -19,13 +19,13 @@ It began on the day of the last miss; of the third, on the day of the last turn.
 
 Public interface: each takes the `Facts` and gives what `CardKind.evaluate` may give, of its own `SignalKind`
     right_on_paper, does_not_come, now_and_then, only_in_transcript, sound_stays_wrong, standing_still, came_out_worse,
-    less_help, long_unseen, does_not_speak
+    less_help, long_unseen, planned_unseen, does_not_speak
 """
 from __future__ import annotations
 
 import re
 from datetime import date, timedelta
-from typing import Callable, Dict, Final, List, Mapping, NamedTuple, Optional, Tuple
+from typing import Callable, Collection, Dict, Final, List, Mapping, NamedTuple, Optional, Tuple
 
 from ...coaching.api import LOOKBACK_DAYS, EvidenceRecord, Facts, RankedCard
 from .card_facts import (COMES_BACK, Track, back_on, broken_since, counted, course_start, evidence, fresh, lesson_day, returning,
@@ -248,8 +248,9 @@ def less_help(facts: Facts) -> Tuple[RankedCard, ...]:
     return _latest(found)
 
 
-def long_unseen(facts: Facts) -> Tuple[RankedCard, ...]:
-    """On the lesson days of its sixth week's end alone, so that each thing comes once; over when it is answered."""
+def long_unseen(facts: Facts, among: Optional[Collection[str]] = None) -> Tuple[RankedCard, ...]:
+    """On the lesson days of its sixth week's end alone, so that each thing comes once; over when it is answered. `among`: the
+    things that may come, None: any."""
     if not lesson_day(facts) or returning(facts):
         return ()
     last: Dict[str, Track] = {}
@@ -257,8 +258,18 @@ def long_unseen(facts: Facts) -> Tuple[RankedCard, ...]:
         if not _SOUND.fullmatch(track.thing) and (track.thing not in last or track.last > last[track.thing].last):
             last[track.thing] = track
     found = [counted(SignalKind.LONG_UNSEEN, t.last + timedelta(days=UNSEEN), thing, item=thing, on=said_day(t.last))
-             for thing, t in last.items() if not t.missed_last and fresh(facts, t.last + timedelta(days=UNSEEN))]
+             for thing, t in last.items() if not t.missed_last and fresh(facts, t.last + timedelta(days=UNSEEN))
+             and (among is None or thing in among)]
     return _latest(found)
+
+
+def planned_unseen(facts: Facts) -> Tuple[RankedCard, ...]:
+    """`long_unseen` of a course whose lessons are read once more. Such a reading notes everything the learner's words show, a plain
+    form they never had to work on too, and to ask for each of those six weeks later would be a drill in what they can do. So only
+    what a saved plan of a unit names comes: the course set out to teach it."""
+    points = facts.standing.points if facts.standing is not None else None
+    return long_unseen(facts, {str(i) for plan in (points.plans if points is not None else ())
+                               for line in plan.outline for i in line.get("items") or ()})
 
 
 def does_not_speak(facts: Facts) -> Optional[RankedCard]:

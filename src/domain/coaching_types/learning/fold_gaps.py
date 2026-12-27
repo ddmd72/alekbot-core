@@ -19,6 +19,15 @@ asks anew. At most `GAPS_SHOWN` are named at one fold: the lesson's end, the lab
 A label with such a miss may still be right: whether later answers outweigh it is the fold's to judge, and one written again
 as it was is newer than the miss, so it is asked no more.
 
+**While lessons are read once more** (`Shelf.read_apart`) how a form or a phrase block stands in writing has one writer, the reading
+after the fold (`brick_label.py`), which also makes the verdicts on them. One rule says what is left to it: a gap of one in writing
+whose answer, or whose lesson, stands on turns the reading that follows this very fold gets, when the brick is on that reading's list
+(`ToRead`). Every other is named as ever: one missed outside a sitting, one the lesson worked on that the list has not, one of a talk
+whose reading came to nothing or left it out. Since the tutor writes no such label either, one missed that has none at all is a
+gap too. With something left to the reading the block says why verdicts and labels of it are not wanted (`_APART`), and beside a
+gap of one in writing that this is the fold's to fill (`_YOURS`). What the packs teach beside these, a spelling rule or a sound, no
+reading is asked about, nor about another skill.
+
 Beside the gaps stand what the record holds of the talk's days, each answer by its id, since the tutor's may be wrong too; how
 those items and all the known ones are held; and every course item up to the learner's level, or to
 that of the highest item on record when it is higher (`index_level`), a short line each
@@ -27,21 +36,28 @@ item a mistake is a case of, which is as a rule an old one.
 
 Public interface:
     GAPS_SHOWN, MISTAKE_GAP, LABEL_GAP, ANSWER_GAP
-    Shelf(labels, answers)                       the values the gaps are counted against, all in force
+    ToRead(bricks, records, lessons)             what the reading after this fold gets: the ids of the bricks on its list, of the
+                                                 records on its turns and of the lessons among them; none: nothing is read
+    Shelf(labels, answers, read_apart=False, to_read=ToRead())     the values the gaps are counted against, all in force; `read_apart`
+                                                 and `to_read`: see above
     Lack(gap, key, said)                         one gap: what the kernel counts, where a reason for leaving it is kept, its line
     lacks(talk, things, shelf) -> tuple of Lack
     failed(e) -> bool                            whether an answer is a miss
+    misses_since(talk, of, label) -> list of EvidenceRecord    the misses of what a label names that it could not count, the
+                                                 newest last
+    named_by(e, mistaken) -> set of str          the items an answer is counted under
     amend_text(talk, things, shelf) -> str       the block of the fold's request ("" for a talk without a word of theirs)
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
-from typing import Any, Dict, Final, List, Mapping, Optional, Set, Tuple
+from typing import Any, Dict, Final, FrozenSet, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
 from ...code_signal import cut_at_word, signal_value
 from ...coaching.api import EvidenceRecord, FoldTalk, Gap, SittingRecord, ValueRecord
 from .fold_end import END_GAP, HOMEWORK_GAP, left, left_text
+from .fold_judging import SKILL
 from .lesson_rule import KNOWN, CourseThings, LabelOf, worked_unanswered
 from .practice import LESSON, last_lessons
 from .typical_mistakes import index_level
@@ -79,6 +95,14 @@ your reason, and can be undone; what you guess is believed. The objects stand in
   Later lessons take it for their own life, and what is said inside a played scene is their part's, so that is none. The quote is
   kept as it stands and read without the talk: take the sentence that states it plainly. `about`: `events`, `situations`, `interests` or
   `requests`; `date`, when the day is certain."""
+_APART: Final[str] = """\
+FORMS AND PHRASES IN WRITING ARE JUDGED AFTER YOU. Once you are done, another reading goes through the talk of its sitting for them alone,
+one by one, and their labels in writing are counted from what it finds and from the answers and mistakes on record. A second judge of the
+same words would only contradict it. So, but for what a gap below names, verdicts on forms and phrases in writing are not wanted here:
+another reading makes them. Nor is a `label` of one in writing, not even where a mistake of it has just got its id from you. What the record says of them has to be
+true all the same: a mistake it lacks, an id a mistake lacks, and an answer of the tutor's that is wrong are yours as before."""
+_YOURS: Final[str] = (" A gap here of a form or a phrase in writing is yours to fill, by a verdict or a label as it asks: no other "
+                      "reading is asked about it.")
 _GAPS: Final[str] = ("GAPS, {count}. Each is answered: by the object that fills it, or by `leave`. One you pass over is named again at "
                      "the next fold.{more}")
 _BOTH: Final[str] = (" A mistake without an id may be the very answer a worked item lacks. Given that item's id by `correct`, it "
@@ -87,6 +111,7 @@ _MORE: Final[str] = " {count} older ones are named when these are done."
 _NO_GAPS: Final[str] = "GAPS: code counts none."
 _LOOSE: Final[str] = "a mistake without an id · {id} · {seen}"
 _LABEL: Final[str] = "called {value} since {day}; a miss was recorded, or got its id, after that · {id} · {misses} · {right}"
+_UNLABELLED: Final[str] = "missed, and no label says how it is held · {id} · {misses} · {right}"
 _RIGHT, _NEVER_RIGHT = "last right {day}, {id}", "no right answer on record"
 _ANSWER: Final[str] = ("worked in a finished part of the lesson of {day}, with no answer on record of that day · {id} · {how}")
 _SHOWN: Final[str] = "if a turn shows one, a `verdict` or an `error` on that turn fills it"
@@ -98,11 +123,23 @@ _ITEMS: Final[str] = ("THE COURSE'S ITEMS UP TO {level}, by id; a line that ends
 
 
 @dataclass(frozen=True)
+class ToRead:
+    """What the reading after this fold gets (module docstring)."""
+
+    bricks: FrozenSet[str] = frozenset()
+    records: FrozenSet[str] = frozenset()
+    lessons: FrozenSet[str] = frozenset()
+
+
+@dataclass(frozen=True)
 class Shelf:
-    """The labels of every item, and the reasons for which gaps were left (`GAP_ANSWER`), in force."""
+    """The labels of every item, and the reasons for which gaps were left (`GAP_ANSWER`), in force. `read_apart`: lessons are read
+    once more, so the labels of forms and phrase blocks in writing have a writer of their own (module docstring), where the course's pack has any."""
 
     labels: Tuple[ValueRecord, ...] = ()
     answers: Tuple[ValueRecord, ...] = ()
+    read_apart: bool = False
+    to_read: ToRead = ToRead()
 
     def label(self, key: str) -> Optional[ValueRecord]:
         return next((v for v in self.labels if v.key == key), None)
@@ -147,19 +184,52 @@ def _last_right(talk: FoldTalk, key: str, of: LabelOf) -> str:
     return _RIGHT.format(day=_day(right[-1].envelope.on), id=right[-1].envelope.id) if right else _NEVER_RIGHT
 
 
+def misses_since(talk: FoldTalk, of: LabelOf, label: ValueRecord) -> List[EvidenceRecord]:
+    return sorted((e for e in talk.evidence if failed(e) and e.counts_from > label.envelope.at
+                   and of(str(label.key), e.fields, talk.facts)), key=lambda e: e.counts_from)
+
+
+def _missed(talk: FoldTalk, after: Sequence[EvidenceRecord]) -> str:
+    return "; ".join(f"{e.envelope.id}, {_seen(talk, e)}" for e in after[-3:])
+
+
+def _in_writing(talk: FoldTalk, things: CourseThings) -> Set[str]:
+    return {f"{brick.id}:{SKILL}" for brick in things.bricks_of(talk.facts)}
+
+
+def _is_read(shelf: Shelf, key: str, misses: Iterable[EvidenceRecord]) -> bool:
+    """Whether the reading after this fold is asked about what the label `key` names, on turns one of the misses stands on."""
+    brick, _, skill = key.partition(":")
+    return skill == SKILL and brick in shelf.to_read.bricks and any(e.envelope.id in shelf.to_read.records for e in misses)
+
+
+def _unlabelled(talk: FoldTalk, things: CourseThings, shelf: Shelf) -> List[Lack]:
+    """The bricks missed in writing since the lesson before this talk with no label: the tutor writes none while lessons are read."""
+    if not shelf.read_apart:
+        return []
+    of, days = LabelOf(things), {*talk.days.values(), *(lesson.performed_on for lesson in _lessons(talk))}
+    late = [e for e in talk.evidence if failed(e) and e.envelope.on in days]
+    held = {str(v.key) for v in shelf.labels if v.fields.get("value") or v.fields.get("excused")}
+    found = []
+    for key in sorted(_in_writing(talk, things) - held):
+        misses = [e for e in late if of(key, e.fields, talk.facts)]
+        if misses and not _is_read(shelf, key, misses):
+            found.append(Lack(Gap(key, LABEL_GAP), f"{key}:{misses[-1].envelope.id}", _UNLABELLED.format(
+                id=key, misses=_missed(talk, misses), right=_last_right(talk, key, of))))
+    return found
+
+
 def _labels(talk: FoldTalk, things: CourseThings, shelf: Shelf) -> List[Lack]:
-    of, missed = LabelOf(things), [e for e in talk.evidence if failed(e)]
+    of = LabelOf(things)
     found = []
     for label in shelf.labels:
         value, key = label.fields.get("value"), str(label.key)
-        after = [e for e in missed if e.counts_from > label.envelope.at and of(key, e.fields, talk.facts)] if value in KNOWN else []
-        if after:
-            after.sort(key=lambda e: e.counts_from)
-            misses = "; ".join(f"{e.envelope.id}, {_seen(talk, e)}" for e in after[-3:])
+        after = misses_since(talk, of, label) if value in KNOWN else []
+        if after and not _is_read(shelf, key, after):
             found.append(Lack(Gap(key, LABEL_GAP), f"{key}:{after[-1].envelope.id}", _LABEL.format(
-                value=value, day=_day(label.envelope.on), id=key, misses=misses,
+                value=value, day=_day(label.envelope.on), id=key, misses=_missed(talk, after),
                 right=_last_right(talk, key, of))))
-    return found
+    return [*found, *_unlabelled(talk, things, shelf)]
 
 
 def _lessons(talk: FoldTalk) -> Tuple[SittingRecord, ...]:
@@ -171,20 +241,20 @@ def _lessons(talk: FoldTalk) -> Tuple[SittingRecord, ...]:
     return tuple(s for s in held if s.performed_on in days or s is before)
 
 
-def _named_by(e: EvidenceRecord, mistaken: Mapping[str, str]) -> Set[str]:
+def named_by(e: EvidenceRecord, mistaken: Mapping[str, str]) -> Set[str]:
     return {str(e.fields.get("item") or ""), mistaken.get(str(e.fields.get("mistake") or ""), "")} - {""}
 
 
-def _worked(talk: FoldTalk, things: CourseThings) -> List[Lack]:
+def _worked(talk: FoldTalk, things: CourseThings, shelf: Shelf) -> List[Lack]:
     taught, mistaken = set(things.items_of(talk.facts)), things.mistaken_items(talk.facts)
     found: Dict[str, Lack] = {}
     for lesson in _lessons(talk):
         loose = [lack.gap.id for lack in _loose(talk, lesson.performed_on)][:_LOOSE_NAMED]
         how = (_MAY_BE.format(ids=", ".join(loose)) if loose else "") + _SHOWN
         told = {i for e in talk.evidence if e.envelope.on == lesson.performed_on and e.evidence_kind in (VERDICT, ERROR)
-                for i in _named_by(e, mistaken)}
+                for i in named_by(e, mistaken)}
         for item in worked_unanswered(lesson, told):
-            if item in taught:
+            if item in taught and not (item in shelf.to_read.bricks and lesson.envelope.id in shelf.to_read.lessons):
                 name = f"{lesson.performed_on.isoformat()}:{item}"
                 found.setdefault(name, Lack(Gap(name, ANSWER_GAP, about=item), name,
                                             _ANSWER.format(day=_day(lesson.performed_on), id=name, how=how)))
@@ -200,7 +270,7 @@ def _ending(talk: FoldTalk) -> List[Lack]:
 
 
 def _every(talk: FoldTalk, things: CourseThings, shelf: Shelf) -> List[Lack]:
-    return [lack for lack in (*_ending(talk), *_labels(talk, things, shelf), *_worked(talk, things), *_loose(talk)) if shelf.left(lack.key) is None]
+    return [lack for lack in (*_ending(talk), *_labels(talk, things, shelf), *_worked(talk, things, shelf), *_loose(talk)) if shelf.left(lack.key) is None]
 
 
 def lacks(talk: FoldTalk, things: CourseThings, shelf: Shelf) -> Tuple[Lack, ...]:
@@ -212,7 +282,7 @@ def _recorded(talk: FoldTalk, things: CourseThings, shelf: Shelf, asked: Set[str
     days, mistaken = set(talk.days.values()), things.mistaken_items(talk.facts)
     held = [e for e in talk.evidence if e.envelope.on in days and e.evidence_kind in (VERDICT, ERROR)
             and e.envelope.id not in asked][-_ANSWERS_SHOWN:]
-    of, items = LabelOf(things), {i for e in held for i in _named_by(e, mistaken)}
+    of, items = LabelOf(things), {i for e in held for i in named_by(e, mistaken)}
     labels = [f"{v.key} {v.fields.get('value') or 'no value'} since {v.envelope.on.isoformat()}"
               + (f", {_last_right(talk, str(v.key), of)}" if v.fields.get("value") in KNOWN else "") for v in shelf.labels
               if v.fields.get("value") in KNOWN or str(v.key).partition(":")[0] in items]
@@ -241,7 +311,9 @@ def amend_text(talk: FoldTalk, things: CourseThings, shelf: Shelf) -> str:
     every = _every(talk, things, shelf)
     shown = every[:GAPS_SHOWN]
     more = _MORE.format(count=len(every) - len(shown)) if len(every) > len(shown) else ""
-    kinds = {lack.gap.kind for lack in shown}
-    gaps = [_GAPS.format(count=len(shown), more=more) + (_BOTH if kinds >= {MISTAKE_GAP, ANSWER_GAP} else ""), *(f"{n}. {lack.said}" for n, lack in enumerate(shown, start=1))]
-    return "\n".join((_TITLE, "", *(gaps if shown else [_NO_GAPS]),
+    kinds, writing = {lack.gap.kind for lack in shown}, _in_writing(talk, things) if shelf.read_apart else set()
+    yours = any(lack.gap.id in writing or f"{lack.gap.about}:{SKILL}" in writing for lack in shown)
+    gaps = [_GAPS.format(count=len(shown), more=more) + (_BOTH if kinds >= {MISTAKE_GAP, ANSWER_GAP} else "")
+            + (_YOURS if yours else ""), *(f"{n}. {lack.said}" for n, lack in enumerate(shown, start=1))]
+    return "\n".join((_TITLE, "", *([_APART, ""] if shelf.to_read.bricks else []), *(gaps if shown else [_NO_GAPS]),
                       *_recorded(talk, things, shelf, {lack.gap.id for lack in shown}), *_items(talk, things)))
