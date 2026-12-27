@@ -41,8 +41,7 @@ from __future__ import annotations
 from typing import Any, Awaitable, Callable, FrozenSet, Mapping, Optional, Tuple, Union
 
 from ....domain.coaching.api import (TRIAL_LINE, Facts, FoldItem, FoldResult, FoldTalk, FoldWrite, Gap, ProgrammeRef,
-                                     SittingRecord)
-from ....domain.coaching.extension.fold import TalkReading, TalkRequest
+                                     SittingRecord, TalkReading, TalkRequest)
 from ....domain.coaching_types.learning.brick_label import brick_labels
 from ....domain.coaching_types.learning.call_course import course_language
 from ....domain.coaching_types.learning.fold_amends import FACT, LEAVE, Amended, amended

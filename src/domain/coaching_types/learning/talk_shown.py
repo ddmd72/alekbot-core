@@ -11,8 +11,7 @@ Public interface:
 """
 from __future__ import annotations
 
-from ...coaching.api import FoldTalk
-from ...coaching.extension.fold import TalkReading
+from ...coaching.api import FoldTalk, TalkReading
 
 NOT_TYPED, NOT_OF_IT = "not typed", "not of this sitting"
 
