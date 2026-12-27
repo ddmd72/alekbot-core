@@ -266,7 +266,7 @@ class LessonDesk:
         known = await self._ids(line) if call.plan is not None or call.sheet is not None else ()
         sheet = parse_sheet(call.sheet, known) if of_plan and call.sheet is not None else None
         if of_plan and not isinstance(sheet, Sheet):
-            raise _Refused(texts.reason_opens_with(not (call.plan or {}).get("parts"), sheet or ""))
+            raise _Refused(texts.reason_opens_with(call.plan, sheet or ""))
         record = await self._new(standing, line, plan=call.plan, sheet=sheet if isinstance(sheet, Sheet) else None, known=known)
         return await self._opened(record, False, written, standing) + (
             texts.SHEET_NOT_OWED if call.sheet is not None and not of_plan else "")
