@@ -14,7 +14,7 @@ Public interface:
     REASON_*, EVIDENCE_WHY, REPORT_WHY, WORDS_WHY, the answers' builders
 """
 import json
-from typing import Dict, Final, Mapping, Optional, Sequence
+from typing import Any, Dict, Final, Mapping, Optional, Sequence
 
 from ...coaching.api import MAX_EVIDENCE_NOTE
 from .call_task_texts import CALL_TASK_SAYS
@@ -184,12 +184,13 @@ def reason_opens_with_plan(reason: str) -> str:
     return f"{reason}. The call that opens a lesson carries its plan in lesson_plan, beside action"
 
 
-def reason_opens_with(no_plan: bool, sheet: str) -> str:
+def reason_opens_with(plan: Optional[Mapping[str, Any]], sheet: str) -> str:
     """The refusal of an opening on a plan's line that brought no sheet for its call that holds: `sheet` is what is wrong
-    with the one it brought, "" when it brought none; `no_plan`: it brought no plan either."""
+    with the one it brought, "" when it brought none; `plan`: the plan it brought, None for none."""
+    lacks = "lesson_plan is missing, and " if plan is None else "" if plan.get("parts") else "lesson_plan has no parts, and "
     said = f"the call_sheet does not hold: {sheet}" if sheet else "call_sheet is missing"
     return ("a lesson opens with its plan and with the sheet of its call, so that the learner can ring from tonight on, "
-            f"however the evening ends; {'lesson_plan is missing, and ' if no_plan else ''}{said}. Send the open again in this "
+            f"however the evening ends; {lacks}{said}. Send the open again in this "
             "same reply with both, beside action")
 
 

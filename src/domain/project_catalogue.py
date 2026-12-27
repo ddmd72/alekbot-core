@@ -15,7 +15,8 @@ Public interface:
     package_purpose(text) -> str                 a package text's purpose line
     section_text(text, heading) -> str?          the body of a `## heading` section of a markdown text
     programme_subject(packages, type) -> str?    the Brief field a coaching type is proposed by (None: not one)
-    render_catalogue(packages) -> str            the catalogue as the specialist reads it
+    render_catalogue(packages, project_type_here) -> str   the catalogue as the specialist reads it; the type is that of
+                                                 the project whose channel the turn is in
 """
 from __future__ import annotations
 
@@ -173,15 +174,16 @@ def _parameters(spec: ModuleSpec) -> str:
     return "parameters: " + ", ".join(parts)
 
 
-def render_catalogue(packages: ProjectPackages) -> str:
-    """Every built type and module (module docstring), sorted by name, then the types not built yet."""
+def render_catalogue(packages: ProjectPackages, project_type_here: Optional[str] = None) -> str:
+    """Every built type and module (module docstring), sorted by name, then the types not built yet. In the channel of a
+    project (`project_type_here`: its type) the modules are those the project takes (`ProjectPackages.modules_for`)."""
     lines = ["Project types:"]
     for project_type in sorted(packages.types, key=lambda t: t.value):
         lines.extend(_type_lines(project_type.value, packages.types[project_type],
                                  packages.default_execution(project_type),
                                  programme_subject(packages, project_type.value)))
-    lines.append("Modules (any number, attached to any type):")
-    for name in sorted(packages.modules):
+    lines.append("Modules (any number):")
+    for name in packages.modules_for(project_type_here):
         package = packages.modules[name]
         purpose = package_purpose(package.agent_text) or "no purpose stated"
         lines.append(f"- module {name}: {purpose} It takes {_parameters(package.spec)}.")

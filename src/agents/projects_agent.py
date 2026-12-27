@@ -270,7 +270,8 @@ class ProjectsAgent(BaseAgent):
         place = place_result
         proposals = run_kind is None and platform == SLACK
         try:
-            state = await self._state(service, user_id, place, proposals)
+            type_here = await service.project_type_here(user_id, place) if proposals else None
+            state = await self._state(service, user_id, place, proposals, type_here)
         except Exception as e:
             logger.error("[ProjectsAgent] user=%s state not read: %s", user_id[:8], type(e).__name__)
             return self._reply(message, ERROR_FAILED, [])
@@ -278,7 +279,7 @@ class ProjectsAgent(BaseAgent):
         record: Record = []
         providers = service.smart_providers()
         tools = declarations(place.kind, sorted(t.value for t in service.packages.types),
-                             sorted(service.packages.modules), providers, THINKING_EFFORTS, proposals=proposals,
+                             service.packages.modules_for(type_here), providers, THINKING_EFFORTS, proposals=proposals,
                              modes=[m for t in sorted(x.value for x in service.packages.types) for m in modes_of(t)])
         sending = _sending(message, place, user_id)
         if sending is None:
@@ -319,10 +320,10 @@ class ProjectsAgent(BaseAgent):
 
     @staticmethod
     async def _state(service: "ProjectManagementService", user_id: str, place: ProjectPlace,
-                     proposals: bool = True) -> str:
+                     proposals: bool = True, type_here: Optional[str] = None) -> str:
         """The block after the cache boundary: where the turn is, the catalogue, the cost table. A run that cannot
         propose (a call, a background run, a main chat off Slack) reads where it is only: the catalogue, the costs and
-        an open proposal serve proposals."""
+        an open proposal serve proposals. `type_here`: the type of the project whose channel this is."""
         if not proposals:
             return f"WHERE THIS TURN IS\n{render_place(place, proposals=False)}"
         table = await service.cost_table(user_id)
@@ -330,7 +331,7 @@ class ProjectsAgent(BaseAgent):
         where = render_place(place) + (f"\n{proposal}" if proposal is not None else "")
         return "\n\n".join([
             f"WHERE THIS TURN IS\n{where}",
-            f"WHAT CAN BE BUILT\n{service.catalogue_text()}",
+            f"WHAT CAN BE BUILT\n{service.catalogue_text(type_here)}",
             f"MODELS AND THEIR COST\n{table.render()}",
         ])
 

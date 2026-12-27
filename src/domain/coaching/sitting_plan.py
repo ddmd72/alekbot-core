@@ -336,7 +336,9 @@ def changed_plan(plan: Optional[SittingPlan], raw: Any, known: Collection[str], 
     if turn is not None and any(t is not None and t.id == turn.id and t.attempt < turn.attempt
                                 for t in (plan.turn, *(c.turn for c in plan.changes))):
         return plan
-    sent, problems = _sent(raw if isinstance(raw, Mapping) else {}, (*plan.touches, *known))
+    raw = raw if isinstance(raw, Mapping) else {}
+    sent, problems = _sent(raw, (*plan.touches, *known))
+    given = len(_list(raw.get(PARTS)))              # as sent, a part that does not read included: it is refused as that alone
     if turn is not None and _made_already(plan, sent, turn):
         return plan
     now = plan.parts_now
@@ -350,13 +352,13 @@ def changed_plan(plan: Optional[SittingPlan], raw: Any, known: Collection[str], 
         return plan
     if gone:
         problems.append(f"{LEAVE_OUT}: {', '.join(gone)} does not stand in the plan: send one of {_of(now)}")
-    if not sent.parts and not sent.left_out:
+    if not given and not sent.left_out:
         problems.append(f"it changes nothing: send {PARTS} to add, or {LEAVE_OUT} with the numbers of those left out")
     count = len(stay) + len(new)
     if count > MAX_PARTS:
         problems.append(f"{count} parts would stand and a plan holds {MAX_PARTS}: leave some out with {LEAVE_OUT}, or add "
                         "fewer")
-    if count < 1:
+    if count < 1 and given == len(sent.parts):
         problems.append(f"no part would stand: keep one, or close the {word}")
     change = PlanChange(at, sent.why, _numbered(new, len(plan.parts_ever)), left_out, turn)
     changed = replace(plan, changes=(*plan.changes, change))
