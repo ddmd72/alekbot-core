@@ -738,6 +738,10 @@ ladder and in `word_leech.py`.
   The intake also ends with what they did, counted since it began: `READING_TASKS`, `WRITING_TASKS` and `CALLS_READ`. A skill short
   of its count is closed by its `learning:level` written on a later day than the last task of any skill: a level where something of the
   skill is on record, `not_shown` always. A beginner ends by the same rule.
+- **While a course is in its intake, practice rests** (`StepUse.rests`, declared in `steps.py`): the state shows no words due, no
+  checks of forms and no phrases on hold (`learning:words`, `learning:words_due`, `learning:forms`, `learning:lesson_forms`,
+  `learning:on_hold`), and the morning message holds no practice: on a day with an invitation or a question
+  `practice.ASSESSMENT_LINE` says so above it, on any other no message goes out.
 - **The domain folder is domain code.** Its modules import only stdlib and `src/domain/` (`make typecheck` runs
   mypy strict over them). The services folder keeps the services' rules (domain and ports; another service only by
   constructor injection, typed under `TYPE_CHECKING`); the tool folder imports no service, as all of

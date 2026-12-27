@@ -2,7 +2,8 @@
 and the event the day task hands to the run it starts. Pure: stdlib and domain.
 
 - **The composing box:** the first box, in the order the type declares them, whose `compose` gives lines for the
-  plan. None gives lines: the day sends nothing, unless it carries the sitting offer, which goes alone.
+  plan. None gives lines: the day sends nothing, unless it carries the sitting offer, which goes alone. A step may let the
+  practice rest (`StepUse.rests`): no box is asked then, and the day's own lines are the message.
 - **The event:** the kernel's header (`day_message_texts.DAY_HEADER`) and the lines: the row in one word, the box's
   lines, on the ladder's smaller day that it is one, then the day lines, each led by its kind word. A value the coach wrote (the next line's `what`) is quoted
   through `signal_value`, as data.
@@ -26,6 +27,7 @@ from . import day_message_texts as texts
 from .day_plan import DayLine, DayPlan, DayRow, SittingDay
 from .descriptor import TypeDescriptor
 from .facts import Facts
+from .step_at_work import rests_now
 
 
 @dataclass(frozen=True)
@@ -50,7 +52,11 @@ _STARTS: Final[Mapping[DayLine, str]] = {
 
 
 def composed(descriptor: TypeDescriptor, facts: Facts, plan: DayPlan) -> Tuple[str, ...]:
-    """The lines of the first declared box whose `compose` gives any for `plan`."""
+    """The lines of the first declared box whose `compose` gives any for `plan`; while the practice rests (`Rests`), its text
+    alone on a day with a line of its own, and none on any other."""
+    resting = rests_now(descriptor, facts).practice
+    if resting:
+        return (resting,) if plan.lines else ()
     for box in descriptor.boxes:
         lines = tuple(line for line in box.compose(facts, plan) if line and line.strip())
         if lines:

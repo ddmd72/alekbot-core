@@ -12,6 +12,7 @@ The kernel chooses the row and says what each means; these lines say what it hol
 | practice with none of these but a day line | that the day lines are the message, so an offer is not lost with them |
 | pause practice | at most 5 words, most overdue first; nothing on a day with none due |
 | welcome, comeback | one small thing: a word (the most overdue; for the comeback the quiet days' next one), or the last lesson's phrases, or that nothing is due |
+| any, while the course is in its intake | nothing: the kernel lets the practice rest (`Rests`, `steps.py`), and on a day with a line of its own `ASSESSMENT_LINE` says so |
 | pause note | nothing: the note a long open pause gets comes with the return's own part |
 
 A word goes by its id, as the ledger is written, its text, quoted as data, and the way it is asked (`WAYS`), from the
@@ -63,6 +64,9 @@ LESSON_LINE: Final[str] = "phrases of the lesson of {day}: {phrases}"
 LESSON_HEARD: Final[str] = "; of these the learner is to understand, shown and not asked for: {phrases}"
 DAY_LINES_ONLY: Final[str] = ("no practice today: no words are due and no recent lesson has phrases; the lines below "
                               "are the message")
+ASSESSMENT_LINE: Final[str] = (
+    "no practice today: the course is still finding out what the learner can do, so no word and no phrase is asked; the "
+    "lines below are the message")
 SMALL_START_WORD: Final[str] = ("one small start: the word {id} and nothing else; its meaning is in client/"
                                + WORDS_PAGE)
 SMALL_START_PHRASES: Final[str] = "one small start: one phrase of the last lesson, below, and nothing else"

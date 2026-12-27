@@ -423,6 +423,9 @@ def descriptor_problems(d: TypeDescriptor, assets: TypeAssets) -> Tuple[str, ...
                 say(f"step {use.step}: a kernel step's exit write is the kernel's")
             elif use.exit_write.attribute not in attributes:
                 say(f"step {use.step}: exit write names undeclared attribute {use.exit_write.attribute!r}")
+        for resting in use.rests.sections:
+            if resting not in {s.id for s in d.views.sections}:
+                say(f"step {use.step}: undeclared section {resting!r} rests")
         for item in use.checklist:
             problem = _checklist_problem(item, d) or (
                 f"{item.name} is held, and only the intake holds evidence" if item.held and use.step != INTAKE else None)

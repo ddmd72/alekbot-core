@@ -5,8 +5,8 @@ run by, what it concludes, its role, whether it takes the phase and how its resu
 kernel milestones it turns off and its own milestones (a `when` predicate named by data, what is checked, the checker
 input by attribute key); a checker input for each kernel milestone it keeps; its client waits (a step, and the
 evidence kind whose arrival ends it); the intake-complete fact. Per step it runs (each kernel step and each of its
-own): its `skill` (a system skill scoped to the type, or `common`), a type step's exit write, and an optional
-checklist (§5.3.7). Validated at startup as the one step list (`validation.py`).
+own): its `skill` (a system skill scoped to the type, or `common`), a type step's exit write, an optional
+checklist (§5.3.7), and what rests while the programme is bound for it (`Rests`). Validated at startup as the one step list (`validation.py`).
 
 This module holds the frozen shapes of one extension point, waiving the one-public-class rule (RFC §4.1).
 """
@@ -78,11 +78,22 @@ class ChecklistItem:
 
 
 @dataclass(frozen=True)
+class Rests:
+    """What of the type's own is left out while the programme is bound for a step, since it would call for work the step is
+    not there for: `sections`, the ids of summary sections, and, with `practice`, the practice of the day's message. That
+    text stands in its place on a day that has a line of its own (an invitation, a question); on any other it says nothing."""
+
+    sections: Tuple[str, ...] = ()
+    practice: str = ""
+
+
+@dataclass(frozen=True)
 class StepUse:
     step: str
     skill: str
     exit_write: Optional[ExitWrite] = None
     checklist: Tuple[ChecklistItem, ...] = ()
+    rests: Rests = Rests()
 
 
 @dataclass(frozen=True)

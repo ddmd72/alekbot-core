@@ -941,7 +941,9 @@ whether its text is in front of the model; the model never has to remember any o
    a fold, and reports it; the owner sets the bar on that number.
 
 **Declared by the type.** In `steps` (§5.5.3): per kernel step it runs and per step of its own, its `skill` (or
-`common`), its exit write (a type step's), and an optional `checklist`. In `boxes` (§5.5.5): `held` per box. Startup
+`common`), its exit write (a type step's), an optional `checklist`, and what `rests` while the
+programme is bound for it: summary sections and the practice of the day's message (Learning's intake: what calls for
+practice or a check, which would change what is being found out). In `boxes` (§5.5.5): `held` per box. Startup
 validation (§5.5.10) refuses a skill that is not in the catalog for the type, and a checklist item naming an undeclared
 attribute, key, evidence kind or type fact.
 

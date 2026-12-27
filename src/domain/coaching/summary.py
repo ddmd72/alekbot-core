@@ -84,7 +84,7 @@ from .records import EvidenceRecord, SittingRecord
 from .run_kind import RunKind
 from .sitting_day import SITTINGS_PART, agreed_on
 from .status import programme_status, status_span
-from .step_at_work import ProgressState, progress, step_exit, steps_at_work
+from .step_at_work import ProgressState, progress, rests_now, step_exit, steps_at_work
 from .still_to_tell import still_to_tell
 from .value_words import quoted, value_words, whole_words
 from .switches import TEXT
@@ -377,7 +377,10 @@ def _cut(block: _Block, limit: int) -> List[str]:
 def _type_blocks(inp: SummaryInput, kind: RunKind, uncut: bool,
                  sections: Optional[Iterable[SummarySection]] = None) -> List[_Block]:
     blocks = []
+    rests = rests_now(inp.descriptor, inp.facts).sections
     for section in inp.descriptor.views.sections if sections is None else sections:
+        if section.id in rests:
+            continue
         render = section.whole if uncut and section.whole is not None else section.render
         text = render(inp.facts, kind.value).strip()
         if text:

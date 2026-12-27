@@ -50,7 +50,8 @@ from datetime import date, datetime, timedelta
 from typing import Callable, Final, Mapping, Optional, Tuple
 
 from ...coaching.api import (COMMON_TEXT, RECENT_DAYS, TRIAL_LINE, CheckProgress, ChecklistItem, ChecklistKind, ClientWait, ExitWrite, Facts,
-                             Held, Milestone, Outcome, StepsSpec, StepUse, TypeStep, TypeStepKind)
+                             Held, Milestone, Outcome, Rests, StepsSpec, StepUse, TypeStep, TypeStepKind)
+from .practice import ASSESSMENT_LINE
 from .vocabulary import (ASKED_SKILLS, CALL_RESULT, CAN_DO, CAN_DO_ATTEMPT, FIRST_LANGUAGE, HOMEWORK, ITEM_LABEL, LANGUAGE, LESSON_LENGTH,
                          LEVEL, LEVEL_CERTIFIED, RETURN_PACE, SAMPLE, SKILLS, STAGE)
 
@@ -115,9 +116,13 @@ _INTAKE = (_TOLD + (ChecklistItem(ChecklistKind.ENTRIES, ITEM_LABEL),)
               _held(CAN_DO_ATTEMPT, "writing", WRITING_TASKS, "writing", "writing"),
               _held(CALL_RESULT, None, CALLS_READ, "calls with Lelik that were read", "speaking")))
 
+# An intake finds out what they can do: practising it, or a check of what waits, would change what is being looked at.
+_NO_PRACTICE = Rests(sections=("learning:words", "learning:words_due", "learning:forms", "learning:lesson_forms", "learning:on_hold"),
+                     practice=ASSESSMENT_LINE)
+
 USES: Tuple[StepUse, ...] = (
     StepUse("start", _INTAKE_TEXT, checklist=_START),
-    StepUse("intake", _INTAKE_TEXT, checklist=_INTAKE),
+    StepUse("intake", _INTAKE_TEXT, checklist=_INTAKE, rests=_NO_PRACTICE),
     StepUse("goals", _INTAKE_TEXT),
     StepUse("plan", _MAP_TEXT),
     StepUse("plan_check", _PLAN_CHECK_TEXT),

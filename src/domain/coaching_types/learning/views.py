@@ -7,18 +7,22 @@ the kernel sets among its strands:
 
 | Section | Runs | What it says |
 |---|---|---|
-| `learning:now` | the chat, the day's message, a call's review | the stage; in the chat the levels held, the pace the learner last asked for in a call, and the slower pace after a break, the two paces alone with a lesson open; in a call's review how many words are due today, or that it was not computed |
+| `learning:now` | the chat, the day's message, a call's review | the stage; in the chat the levels held, the pace the learner last asked for in a call, and the slower pace after a break, the two paces alone with a lesson open |
+| `learning:words_due` | a call's review | how many words are due today, or that it was not computed |
 | `learning:words`, `learning:kinds` | the chat, no lesson open | the words, the kinds of work (`strands.py`) |
 | `learning:forms` | the same, and an ordinary day's message | the checks of forms |
 | `learning:homework` | the chat, and an ordinary day's message | of the lessons without a call of their own, what came of the homework set last, or that nothing is recorded of it yet; with a lesson open the second alone |
 | `learning:on_hold` | the chat | the phrases on hold, for whoever writes a call's sheet |
 | `learning:call_sheet` | the chat | what the open lesson's call is for and looks for; else the sheet that waits, with what its lesson left open; the whole sheet on `client/now.md` and in the fold |
-| `learning:lesson` | the chat, a lesson open | the words of today, a check due on one of the line's forms |
+| `learning:lesson_forms` | the chat, a lesson open | a check due on one of the line's forms, or on what its plan works on |
+| `learning:lesson` | the same | the words of today |
 | `learning:tasks` | the same | what the can-dos and check tasks of the plan's open parts ask for, in the pack's words |
 | `learning:size` | the chat, no lesson open | how much the last lessons held, beside the length agreed (`lesson_size.py`) |
 | `learning:ask_once` | the chat | the one-time questions of the plan's lines that still wait to be asked; with a lesson open those an earlier one left, its own standing in its line (`ask_once.py`) |
 | `learning:call_found` | the chat; what happened in its scene also in an ordinary day's message | what the last reviewed call left for the next lesson, until one took it up, and what its review noted of its story (`call_found.py`) |
 | `learning:call_unread` | every run that speaks to the learner, a small day's message and a reminder too | the sent calls nobody has read yet (`call_unread.py`), which also say so beside the plan line a call was held for |
+
+While the course is in its intake the words, the checks and the phrases on hold rest (`Rests`, `steps.py`).
 
 The daily message's event already carries the day's words and the phrases of the last two lessons, so no section repeats
 them there; and on the way back or in a pause none but the first and the unread calls stand, since what waits is no part of that one small
@@ -83,6 +87,11 @@ class _In:
         return self.render(facts)
 
 
+def _words_due(facts: Facts) -> str:
+    due = facts.type_facts.typed.get("words_due")
+    return f"- words due today: {'not computed' if due is None else due}"
+
+
 def _now(facts: Facts, run_kind: str) -> str:
     if run_kind not in (_CHAT, _PLANNING, _CALL_REVIEW, _DAY) or (run_kind == _DAY and facts.day_message is None):
         return ""
@@ -91,10 +100,7 @@ def _now(facts: Facts, run_kind: str) -> str:
     in_lesson = facts.standing is not None and facts.standing.open_sitting is not None
     if stage is not None and not in_lesson:
         lines.append(f"- stage: {stage.fields.get('value')} (since {stage.envelope.on.isoformat()})")
-    if run_kind == _CALL_REVIEW:
-        due = facts.type_facts.typed.get("words_due")
-        lines.append(f"- words due today: {'not computed' if due is None else due}")
-    else:
+    if run_kind != _CALL_REVIEW:
         levels = [f"{v.key} {v.fields.get('value')}" for v in facts.values.get(LEVEL, ()) if v.fields.get("value")]
         if levels and not in_lesson:
             lines.append(f"- levels: {', '.join(levels)}")
@@ -109,10 +115,12 @@ def _now(facts: Facts, run_kind: str) -> str:
 
 SECTIONS: Final[Tuple[SummarySection, ...]] = (
     SummarySection("learning:now", NOW_BUDGET, _now, inside=True),
+    SummarySection("learning:words_due", NOW_BUDGET, _In(_words_due, (_CALL_REVIEW,))),
     SummarySection("learning:words", WORDS_BUDGET, _In(strands.words)),
     SummarySection("learning:forms", FORMS_BUDGET, _In(strands.forms, (_CHAT, _PLANNING, _DAY))),
     SummarySection("learning:kinds", KINDS_BUDGET, _In(strands.kinds_of_work)),
     SummarySection("learning:homework", HOMEWORK_BUDGET, _In(strands.homework, (_CHAT, _PLANNING, _DAY)), inside=True),
+    SummarySection("learning:lesson_forms", FORMS_BUDGET, _In(strands.lesson_forms), outside=False, inside=True),
     SummarySection("learning:lesson", LESSON_BUDGET, _In(strands.lesson), outside=False, inside=True),
     SummarySection("learning:size", SIZE_BUDGET, _In(lesson_size)),
     SummarySection("learning:ask_once", ASK_BUDGET, _In(questions.ask_once), inside=True),

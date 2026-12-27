@@ -26,6 +26,7 @@ the same key is in says so: what it waits for is the coach's own judgement.
 
 Public interface:
     steps_at_work(anchors, latest_evidence, bound_for, descriptor) -> tuple of step ids
+    rests_now(descriptor, facts) -> Rests
     step_exit(anchors, step, descriptor) -> Optional[Anchor]
     ProgressItem(name, state, detail, words, shown_by), ProgressState
     progress(step, descriptor, facts, epoch, evidence, since, empty, held) -> Tuple[ProgressItem, ...]
@@ -38,12 +39,12 @@ from typing import Any, Collection, Dict, Iterable, List, Mapping, Optional, Tup
 
 from .anchors import Anchor, Anchors, exit_anchor
 from .descriptor import TypeDescriptor
-from .extension.steps import ChecklistItem, ChecklistKind
-from .extension.vocabulary import MergeRule
+from .extension.steps import ChecklistItem, ChecklistKind, Rests
+from .extension.vocabulary import VALUE_FIELD, MergeRule
 from .facts import Facts
 from .held_evidence import HeldRead, counted, held_stands, in_window
 from .kernel_vocabulary import KERNEL_VOCABULARY
-from .names import ENGINE, INTAKE, NOT_SHOWN, START, Actor, RecordKind
+from .names import BOUND_FOR, ENGINE, INTAKE, NOT_SHOWN, START, Actor, RecordKind
 from .records import EvidenceRecord, ValueRecord
 from .write_rules import is_told, placed_beliefs
 
@@ -78,6 +79,13 @@ def step_exit(anchors: Mapping[str, Anchors], step: str, descriptor: TypeDescrip
     if use is not None and use.exit_write is not None:
         return exit_anchor(anchors, step, use.exit_write.attribute, use.exit_write.every_entry)
     return exit_anchor(anchors, step)
+
+
+def rests_now(descriptor: TypeDescriptor, facts: Facts) -> Rests:
+    """What rests for the step the programme is bound for (`StepUse.rests`)."""
+    bound = facts.value(BOUND_FOR)
+    use = descriptor.steps.use(str(bound.fields.get(VALUE_FIELD))) if bound is not None else None
+    return use.rests if use is not None else Rests()
 
 
 def steps_at_work(anchors: Mapping[str, Anchors], latest_evidence: Iterable[EvidenceRecord],
