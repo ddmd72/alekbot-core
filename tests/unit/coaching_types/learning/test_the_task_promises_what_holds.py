@@ -11,10 +11,11 @@ from src.domain.coaching.nameable import ENTRY_LISTS
 from src.domain.coaching.names import LIST_PREFIXES
 from src.domain.coaching_types.learning import lesson_texts as texts
 from src.domain.coaching_types.learning.call_task_texts import CALL_TASK_SAYS, CALL_WAY
+from src.domain.coaching_types.learning.lesson_sheet import sheet_of
 from src.services.coaching_types.learning.tutor_binding_service import TutorBindingService
 from tests.support.coaching_store_kit import SLUG
 from tests.unit.coaching.write_world import item
-from tests.unit.coaching_types.learning.lesson_world import ANY_SHEET, LessonWorld, verdict
+from tests.unit.coaching_types.learning.lesson_world import ANY_SHEET, LINES, LessonWorld, verdict
 from tests.unit.coaching_types.learning.test_call_counts_for_its_sheet import evening, review, said, sheet_of_last, went
 from tests.unit.coaching_types.learning.test_call_desk import _Users
 from tests.unit.coaching_types.learning.test_fold_end import BOTH, MESSAGE, Course, _end
@@ -132,11 +133,26 @@ async def test_the_phrase_sheet_beside_a_close_that_came_back_does_not_say_the_l
     assert (held["status"], held["closed_by"], held["record"]["stopped"]) == ("closed", "tutor", "outside")
 
 
+async def test_the_phrase_sheet_beside_a_report_that_came_back_makes_no_lesson_of_its_own(kit_db):
+    world = await LessonWorld(kit_db).begin(lines=())
+    await world.wrote(world.phrase(await world.turn(), "Toy phrase one"))       # no unit plan yet: the phrase is on no lesson
+    await world.plan(LINES)
+    turn = await world.turn()
+    back = await turn.once(op="lesson", action="report", call_sheet=None, **ENDED)
+    assert back.failed and not world.lessons()
+    sent = await world.wrote(turn.tool(op="send_sheet", scope="lesson"))
+    assert texts.CLOSE_STILL_OWED in sent.result_str and not world.lessons()
+
+
 # ----------------------------------------------------------------------------- the ids that may be named
 
 
 def _sheet(name):
     return {**ANY_SHEET, "look_for": [{"id": name, "moment": "Toy moment."}]}
+
+
+def _stored(world):
+    return sheet_of(world.lessons()[-1]["record"]["call_sheet"])
 
 
 async def test_an_interest_shown_by_its_id_is_taken_by_the_plan_and_by_the_sheet(world):
@@ -146,6 +162,23 @@ async def test_an_interest_shown_by_its_id_is_taken_by_the_plan_and_by_the_sheet
     opened = await turn.once(op="lesson", action="open", lesson_plan=plan, call_sheet=_sheet("like-1"))
     assert not opened.failed, opened.result_str
     assert world.lessons()[0]["plan"]["parts"][0]["ids"] == ["like-1", "G01"]
+
+
+async def test_a_typical_mistake_is_taken_by_the_plan_and_by_every_writer_of_a_sheet(course):
+    mistake = learning_lessons(REGISTRY, course.kernel.sittings).mistakes[0]
+    turn = await course.says("Línea uno, línea tres.")
+    await course.wrote(turn.lesson("record", lesson_plan={"why": "toy reason", "parts": [
+        {"name": "toy", "text": "Toy part.", "ids": [mistake], "turns": 3}]}, call_sheet=_sheet(mistake)))
+    assert _stored(course).ids == (mistake,)
+    await course.quiet(_end(course.id, homework_message=MESSAGE, call_sheet={**_sheet(mistake), "situation": "Toy fold's scene."}))
+    assert course.lessons()[-1]["closed_by"] == "fold" and _stored(course).situation == "Toy fold's scene."
+
+
+async def test_the_sheet_of_a_review_takes_the_same_ids(world):
+    await world.wrote((await world.turn()).coaching("goals", item("add", attribute="interests", fields={"text": "toy clocks"})))
+    opened = await evening(world, "G01")
+    await world.wrote((await review(world, opened)).lesson("close", line_ran="cut_short", call_sheet=_sheet("like-1")))
+    assert _stored(world).ids == ("like-1",)
 
 
 async def test_an_id_nobody_was_shown_is_taken_by_neither(world):
