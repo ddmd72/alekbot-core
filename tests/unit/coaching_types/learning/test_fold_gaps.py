@@ -191,6 +191,19 @@ def test_a_label_rests_on_answers_and_known_on_a_right_one_no_miss_follows():
     assert _judged(HELD, "label", "T1:writing", stands, value="known_paper", cites=["ev-2"], next_check=check) is ALREADY
 
 
+@pytest.mark.parametrize("sent, fields", [
+    ({"check": " toy  corner "}, {"value": "in_part", "check": "toy corner"}),
+    ({"check": None, "next_check": None}, {"value": "in_part", "check": None, "next_check": None}),
+    ({"check": "toy old"}, ALREADY), ({}, ALREADY), ({"check": 7}, Refusal.FIELDS), ({"check": " "}, Refusal.FIELDS)])
+def test_a_label_takes_its_check_or_clears_it_and_stands_only_when_all_of_it_is_the_same(sent, fields):
+    held = Shelf((_label("in_part", on=DAY + timedelta(days=1), check="toy old", next_check=DAY + timedelta(days=7)),))
+    done = _judged(HELD, "label", "T1:writing", held, value="in_part", cites=["ev-2"], **sent)
+    assert done is fields if isinstance(fields, Refusal) or fields is ALREADY else done.record["fields"] == fields
+    bare = Shelf((_label("in_part", on=DAY + timedelta(days=1)),))
+    nothing = _judged(HELD, "label", "T1:writing", bare, value="in_part", cites=["ev-2"], check=None, next_check=None)
+    assert nothing is ALREADY
+
+
 def test_a_gap_is_left_with_a_reason_under_its_own_key_and_not_twice():
     left = _judged(HELD, "leave", "ev-1", answer="no_id_fits")
     assert left.record == {"op": "set", "attribute": "learning:gap_answer", "key": "ev-1", "why": "toy reason", "value": "no_id_fits"}

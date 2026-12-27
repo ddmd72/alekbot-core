@@ -10,13 +10,14 @@ judge. Code keeps to what it can know:
 | `correct` | `item`, `mistake`, `verdict` | the record is a mistake or a verdict; the ids are the course's; a verdict keeps an item |
 | `split` | `into`: objects with `item`, `mistake`, `note` | the record is a mistake; at least two parts, each with an id or a note; the ids |
 | `withdraw` | | the record is a mistake or a verdict |
-| `label` | `value`, `cites`, `next_check` | the name is an item of the course and a skill; what it cites, or what replaced that, are answers on that item in that skill; a known one has a right answer cited and no miss on that day or later; the check is a day to come |
+| `label` | `value`, `cites`, `next_check`, `check` | the name is an item of the course and a skill; what it cites, or what replaced that, are answers on that item in that skill; a known one has a right answer cited and no miss on that day or later; the check's day is one to come; null takes the day or the words of the check away, and one left out stays |
 | `leave` | `answer` | the name is a gap the fold was asked about |
 | `lesson_end` | `homework_message`, `call_sheet` | `fold_end.py` |
 | `fact` | `about`, `date` | the kernel has found the quote in typed words; the record has no such entry yet |
 
 A record that was corrected already is left to the write itself, which knows whether it was by this very item, applied again
-after a crash. A label and a gap's reason that stand with the same content are `ALREADY`. Where the course stands, its plans,
+after a crash. A label and a gap's reason that stand with the same content are `ALREADY`,
+a label only when its value, its check and the check's day are the same. Where the course stands, its plans,
 the homework as it was given and the levels are no kind here: they are the tutor's to agree with the learner.
 
 Public interface:
@@ -36,7 +37,7 @@ from .boxes import LESSON_BOX
 from .fold_gaps import Shelf, failed, lacks
 from .fold_end import LESSON_END, End, lesson_end
 from .fold_writes import ALREADY, Already, Observation, Refusal
-from .lesson_rule import KNOWN, CourseThings, LabelOf
+from .lesson_rule import IN_PART, KNOWN, CourseThings, LabelOf
 from .vocabulary import ERROR, GAP_ANSWER, ITEM_LABEL, SKILLS, VERDICT
 
 CORRECT, SPLIT, WITHDRAW, LABEL, LEAVE, FACT = "correct", "split", "withdraw", "label", "leave", "fact"
@@ -44,7 +45,7 @@ RECORD_KINDS: Final[Tuple[str, ...]] = (CORRECT, SPLIT, WITHDRAW, LABEL, LEAVE, 
 FACTS: Final[Tuple[str, ...]] = ("events", "situations", "interests", "requests")
 FOLD_SETS: Final[Tuple[str, ...]] = (ITEM_LABEL, GAP_ANSWER, *FACTS)
 LEFT_ANSWERS: Final[Tuple[str, ...]] = ("no_id_fits", "not_sure")
-_LABEL_VALUES: Final[Tuple[str, ...]] = ("unknown", "shaky", *KNOWN)
+_LABEL_VALUES: Final[Tuple[str, ...]] = ("unknown", "shaky", IN_PART, *KNOWN)
 _DATED: Final[Tuple[str, ...]] = ("events", "situations")
 _AGAIN: Final[str] = "correction: "                 # the kernel's sign that a value of the same day is put right
 
@@ -153,15 +154,20 @@ def _label(item: FoldItem, things: CourseThings, shelf: Shelf) -> Amended:
         right = max((e.envelope.on for e in cited if not failed(e)), default=None)
         if right is None or any(failed(e) and e.envelope.on >= right for e in answers):
             return Refusal.MISSED_SINCE
-    fields: Dict[str, Any] = {"value": value}
-    if sent.get("next_check") is not None:
-        check = _to_come(sent["next_check"], item.day)
-        if check is None:
-            return Refusal.FIELDS
-        fields["next_check"] = check.isoformat()
     now = shelf.label(key)
-    if now is not None and now.fields.get("value") == value and (
-            "next_check" not in fields or str(now.fields.get("next_check")) == fields["next_check"]) and not any(
+    held = now.fields if now is not None else {}
+    fields: Dict[str, Any] = {"value": value}
+    for name in ("next_check", "check"):            # the write merges: what is not named stays as it is
+        if sent.get(name) is not None:
+            day = _to_come(sent[name], item.day) if name == "next_check" else None
+            text = _text(sent[name]) if name == "check" else day.isoformat() if day is not None else ""
+            if not text:
+                return Refusal.FIELDS
+            fields[name] = text
+        elif name in sent and held.get(name) is not None:
+            fields[name] = None
+    stands = now is not None and all(v is not None and str(held.get(name)) == v for name, v in fields.items())
+    if now is not None and stands and not any(
             e.counts_from > now.envelope.at for e in answers):       # one written before an answer it could not count is said anew
         return ALREADY
     return _set(item, ITEM_LABEL, key, now is not None, fields=fields, cites=cites)

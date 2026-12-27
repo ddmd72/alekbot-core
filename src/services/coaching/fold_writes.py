@@ -168,11 +168,11 @@ class FoldWriter:
         except Exception as e:
             logger.error("[CoachingFold] %s:%s records not read, %d item(s) of the fold not written: %s: %s", user_id[:8],
                          project.slug, len(writes), type(e).__name__, e, exc_info=True)
-            return FoldWritten(refused=len(writes))
+            return FoldWritten(refused=len(writes), broken=len(writes))
         fold = _Fold(half, project, moment, project.session.generation, today, entry.descriptor.fold_sets)
         lacking = await self._gaps(fold, talk)
         results: List[Tuple[FoldWrite, FoldResult]] = []
-        written = already = refused = 0
+        written = already = refused = broken = 0
         days: List[date] = []
         sittings = {s.envelope.id for s in talk.facts.recent_sittings} | {
             s.envelope.id for s in (talk.facts.standing.sittings if talk.facts.standing is not None else ())}
@@ -189,12 +189,13 @@ class FoldWriter:
                 already += 1
             else:
                 refused += 1
+                broken += result.broken
                 logger.info("[CoachingFold] %s:%s item %d (%s, %s) not written: %s", user_id[:8], project.slug,
                             item.place, item.kind[:40], item.record[:60] or f"turn {item.turn}", result.refused or "refused")
         if lacking:
             self._tell(fold, talk, lacking, await self._gaps(fold, talk), results)
         await self._after_the_plan(user_id, project.slug, moment, cutoff, days)
-        return FoldWritten(written, already, refused)
+        return FoldWritten(written, already, refused, broken)
 
     async def _one(self, fold: _Fold, talk: FoldTalk, write: FoldWrite) -> Tuple[FoldResult, FoldTalk]:
         """What came of one item, and the talk as it stands after it. An item is apart from every other: whatever it
@@ -209,7 +210,7 @@ class FoldWriter:
         except Exception as e:
             logger.error("[CoachingFold] %s:%s item %d (%s) failed: %s: %s", talk.programme.user_id[:8], talk.programme.slug,
                          write.place, write.kind[:40], type(e).__name__, e, exc_info=True)
-            return FoldResult(refused="it failed"), talk
+            return FoldResult(refused="it failed", broken=True), talk
         since = (next((e.envelope.on for e in talk.evidence if e.envelope.id == write.record), None) if write.record
                  else min(talk.days.values()))
         if since is None:           # a value: the evidence is as it was

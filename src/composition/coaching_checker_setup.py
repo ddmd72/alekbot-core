@@ -3,18 +3,29 @@ kernel, built here because only composition may import both `agents/` and the ke
 `CoachingPlanCheckerAgent` per check from the user's cached context (`UserAgentFactory.build_coaching_plan_checker_agent`),
 given the kernel's reader of an answer and its schema, then `process(check_message(...))`; and the text a plan was made
 by, the body of the step's skill as the user's runs see it. The prompt log is flushed before a check's result goes back:
-the task answers `/worker` soon after, and Cloud Run throttles the CPU then (repo trap)."""
-from typing import Any, Optional, Tuple
+the task answers `/worker` soon after, and Cloud Run throttles the CPU then (repo trap).
+
+The talk reader's call is built here the same way (`make_run_talk_reader`): one `CoachingTalkReaderAgent` per call,
+`process(talk_message(...))`, the log flushed before the answer or the failure goes back."""
+from typing import Any, Awaitable, Callable, Dict, Mapping, Optional, Sequence, Tuple
 
 from ..agents.coaching_plan_checker_agent import check_message
+from ..agents.coaching_talk_reader_agent import talk_message
 from ..domain.agent import AgentResponse, AgentStatus
 from ..domain.coaching.check_run import CheckFinding
 from ..domain.coaching.checker_answer import RESPONSE_SCHEMA, read_checker_answer
-from ..domain.project import ProjectExecutionSetting
+from ..domain.coaching.extension.fold import TalkRequest
+from ..domain.exceptions import TalkReaderUnavailable
+from ..domain.project import Project, ProjectExecutionSetting
 from ..ports.prompt_content_store import PromptContentStore
 from ..services.coaching.plan_check_task import CheckerUnavailable, PlanChecker, ReadText, RunChecker
+from ..services.coaching.talk_read_task import AskModel
+from ..services.coaching_types.learning.fold_writes import READER_BRICKS, READER_LANGUAGE
 from ..services.skill_file_resolver import SkillFileResolver
 from ..utils.logger import logger
+
+# (user_id, account_id, slug, setting, language, bricks, talk, project_type) -> {"bricks": [...]}
+RunTalkReader = Callable[..., Awaitable[Dict[str, Any]]]
 
 
 def build_plan_checker(factory: Any, skills: Optional[SkillFileResolver],
@@ -43,14 +54,46 @@ def make_run_checker(factory: Any, prompt_log: Optional[PromptContentStore] = No
     return run_checker
 
 
-async def _flush(prompt_log: Optional[PromptContentStore]) -> None:
-    """A log that cannot be written never costs the check its result."""
+def make_run_talk_reader(factory: Any, prompt_log: Optional[PromptContentStore] = None) -> RunTalkReader:
+    """The reader's call: a failed response raises `TalkReaderUnavailable` with its error; a build failure raises."""
+
+    async def run_talk_reader(user_id: str, account_id: str, slug: str, setting: ProjectExecutionSetting,
+                              language: str, bricks: Sequence[str], talk: str,
+                              project_type: str = "") -> Dict[str, Any]:
+        agent = await factory.build_coaching_talk_reader_agent(user_id)
+        try:
+            response: AgentResponse = await agent.process(talk_message(
+                user_id, account_id, slug, setting, language, bricks, talk, project_type))
+        finally:
+            await _flush(prompt_log, "CoachingTalkRead")
+        if response.status is not AgentStatus.SUCCESS:
+            raise TalkReaderUnavailable(str(response.error))
+        answer: Dict[str, Any] = response.result
+        return answer
+
+    return run_talk_reader
+
+
+def build_talk_reader(factory: Any, prompt_log: Optional[PromptContentStore] = None) -> AskModel:
+    """The reading task's way to that call: the request's text is the talk, and what the type gave beside it is named as the
+    reader names it."""
+    run = make_run_talk_reader(factory, prompt_log)
+
+    async def ask(user_id: str, account_id: str, project: Project, request: TalkRequest) -> Mapping[str, Any]:
+        return await run(user_id, account_id, project.slug, project.execution, request.given[READER_LANGUAGE],
+                         request.given[READER_BRICKS], request.text, project.template)
+
+    return ask
+
+
+async def _flush(prompt_log: Optional[PromptContentStore], tag: str = "CoachingPlanCheck") -> None:
+    """A log that cannot be written never costs the call its result."""
     if prompt_log is None:
         return
     try:
         await prompt_log.flush()
     except Exception:
-        logger.warning("[CoachingPlanCheck] prompt content flush failed", exc_info=True)
+        logger.warning("[%s] prompt content flush failed", tag, exc_info=True)
 
 
 def make_read_text(skills: Optional[SkillFileResolver]) -> ReadText:

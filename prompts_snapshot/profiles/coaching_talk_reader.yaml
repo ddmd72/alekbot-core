@@ -1,0 +1,9 @@
+agent_id: coaching_talk_reader
+blueprint_id: coaching_talk_reader_v1
+tokens:
+  COGNITIVE_PROCESS_COACHING_TALK_READER:
+    non_overridable: true
+    order: 10
+  OUTPUT_FORMAT_COACHING_TALK_READER:
+    non_overridable: true
+    order: 10

@@ -75,6 +75,13 @@ async def test_the_new_points_stand_beside_the_lessons_of_the_unit_that_brings_t
     assert "u1 1 in 4 · u2 2 in 3 · u3 0 in no size given; 7 lessons in all" in said
 
 
+async def test_a_point_held_in_part_is_not_new_and_still_needs_a_place(begun):
+    await begun.wrote("intake", _label("G01:writing", value="in_part", check="toy corner"))
+    said = await begun.map({"what": "toy one", "size": 4, "items": ["H01"]})
+    assert "A1 grammar (1): G01" in said
+    assert "u1 1 in 4" in await begun.map({"what": "toy one", "size": 4, "items": ["G01", "H01"]}, derived_from="plan-1")
+
+
 async def test_a_unit_plan_is_not_counted(begun):
     said = await begun.wrote("unit_plan", item("plan", kind="unit_plan", for_="u1", outline=[
         {"what": "toy line", "practice": "toy scene"}]))

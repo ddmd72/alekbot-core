@@ -179,7 +179,7 @@ async def test_the_write_it_is_given_takes_observations_alone(world, caplog, arg
 
 async def test_an_item_that_raises_is_its_own_refusal_and_the_rest_are_written(world, caplog):
     done = await world.fold(_write("broken"), _write(place=2))
-    assert done == FoldWritten(written=1, refused=1) and "the toy half is down" in caplog.text
+    assert done == FoldWritten(written=1, refused=1, broken=1) and "the toy half is down" in caplog.text
 
 
 async def test_what_the_write_itself_refuses_is_a_refusal_with_its_words(world, caplog):
@@ -192,7 +192,7 @@ async def test_a_store_that_cannot_be_read_refuses_all_and_raises_nothing(world,
     class Down:
         async def read_root(self, *args):
             raise RuntimeError("toy store down")
-    assert await world.fold(_write(), _write(place=2), store=Down()) == FoldWritten(refused=2)
+    assert await world.fold(_write(), _write(place=2), store=Down()) == FoldWritten(refused=2, broken=2)
     assert "toy store down" in caplog.text
 
 

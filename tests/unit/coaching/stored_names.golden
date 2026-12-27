@@ -59,6 +59,7 @@ document _latest_evidence
 document _mirror
 document _plan_run
 document _pointer
+document _talk_read
 document root
 step check
 step client_message
@@ -358,6 +359,7 @@ value:learning:homework_done.outcome done
 value:learning:homework_done.outcome not
 value:learning:homework_done.outcome partly
 value:learning:item_label.value assumed
+value:learning:item_label.value in_part
 value:learning:item_label.value known_paper
 value:learning:item_label.value known_use
 value:learning:item_label.value shaky

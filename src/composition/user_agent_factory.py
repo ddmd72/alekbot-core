@@ -76,6 +76,7 @@ from ..agents.agent_runtime import AgentRuntime
 from ..agents.core.quick_response_agent import create_quick_response_agent
 from ..agents.core.smart_response_agent import create_smart_response_agent
 from ..agents.coaching_plan_checker_agent import CoachingPlanCheckerAgent, ReadAnswer, create_coaching_plan_checker_agent
+from ..agents.coaching_talk_reader_agent import CoachingTalkReaderAgent, create_coaching_talk_reader_agent
 from ..agents.project_fold_agent import ProjectFoldAgent, create_project_fold_agent
 from ..agents.project_keepalive_agent import ProjectKeepaliveAgent, create_project_keepalive_agent
 from ..infrastructure.task_execution_resolver import TaskExecutionResolver
@@ -939,6 +940,20 @@ class UserAgentFactory(AgentFactoryPort):
             user_id=user_id, execution_context=self.context_builder.build("smart", ctx.model_settings),
             prompt_builder=ctx.prompt_builder, resolver=TaskExecutionResolver(self.context_builder),
             user_config=ctx.model_settings, read_answer=read_answer, response_schema=response_schema)
+        agent.bind_runtime(AgentRuntime(coordinator=self.coordinator, prompt_content_store=self.prompt_content_store,
+                                        quota_service=self.quota_service, project_spend=self.project_spend))
+        return agent
+
+    async def build_coaching_talk_reader_agent(self, user_id: str) -> CoachingTalkReaderAgent:
+        """A talk reader for one reading of a coaching sitting, for the `coaching_talk_read` worker task. Built as the
+        plan checker is (`build_coaching_plan_checker_agent`): never routed, not cached, bound to the runtime, with
+        Smart's resolver and the user's settings. Raises when the user is unknown or inactive."""
+        cached = await self.ensure_agents_for_user(user_id)
+        ctx: _UserContext = cached["_user_context"]  # type: ignore[assignment]
+        agent = create_coaching_talk_reader_agent(
+            user_id=user_id, execution_context=self.context_builder.build("smart", ctx.model_settings),
+            prompt_builder=ctx.prompt_builder, resolver=TaskExecutionResolver(self.context_builder),
+            user_config=ctx.model_settings)
         agent.bind_runtime(AgentRuntime(coordinator=self.coordinator, prompt_content_store=self.prompt_content_store,
                                         quota_service=self.quota_service, project_spend=self.project_spend))
         return agent

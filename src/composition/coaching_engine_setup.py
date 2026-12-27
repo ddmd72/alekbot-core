@@ -21,6 +21,8 @@ reader (hook 1's summary and `client/`), the kernel's after-write dispatch and t
 | `deadline_seconds` | the tick's enqueue deadline: the REMINDER kind's (the day message is a reminder-kind run) |
 | `plan_runs` | the plan run's queue (`PlanRunQueue`, §5.4.8), shared by hook 1, the plan check, the day task and its own runner; None without a task queue: the chat plans |
 | `kept_texts` | the texts closed sittings keep until code gives them (`KeptTexts`, §5.4.9), shared by whoever writes one (the fold's end) and its own runner; None without a task queue: none is asked for |
+| `talk_reads` | hook 10 and the queue of the talks read after their fold (`TalkReadQueue`, §5.7), shared by the fold and the reading's own runner; None without a task queue: no talk is kept |
+| `programmes` | the graph's one programme reader, for that runner |
 
 The kernel's write service queues each pending plan check on the task queue (`PlanCheckQueue`, §5.3.6 item 2; no
 queue: the check is written and nothing runs it); the `coaching_plan_check` runner is built from the engine's parts and
@@ -42,6 +44,7 @@ from ..domain.coaching_types.learning.lesson_sheet import CallsOf
 from ..domain.coaching_hooks import ProjectRunHooks, ReminderFireHook, joined_run_hooks
 from ..domain.notification_kind import NotificationKind
 from ..infrastructure.notification_sla import dispatch_deadline_s
+from ..infrastructure.project_flags import talk_read_enabled
 from ..ports.coaching_store_port import CoachingStorePort
 from ..ports.user_repository import UserRepository
 from ..ports.workspace_store_port import WorkspaceStorePort
@@ -55,6 +58,7 @@ from ..services.coaching.plan_run_queue import PlanRunQueue
 from ..services.coaching.programme_reader import ProgrammeReader
 from ..services.coaching.reminder_gate import ReminderGate
 from ..services.coaching.status_mirror import StatusMirror
+from ..services.coaching.talk_read_queue import TalkReadQueue
 from ..services.coaching_types.learning.words_ledger_service import WordsLedgerService
 from ..services.project_command_service import ProjectCommandService
 from .coaching_setup import (ServicesDeps, build_coaching_services, build_words_ledger, coaching_folds, coaching_kernel,
@@ -76,6 +80,8 @@ class CoachingEngine:
     kept_texts: Optional[KeptTexts] = None
     folds: Mapping[str, TypeFold] = field(default_factory=dict)
     fold_ends: Optional[FoldEnds] = None
+    talk_reads: Optional[TalkReadQueue] = None
+    programmes: Optional[ProgrammeReader] = None
 
 
 class CoachingReads(NamedTuple):
@@ -126,6 +132,7 @@ def build_coaching_wiring(basis: ProjectBasis, reads: CoachingReads, projects: P
                             settle=kernel.settle, mirror=kernel.mirror,
                             gate=ReminderGate(projects.store, users, store, registry).decide,
                             deadline_seconds=deadline, write=kernel.write, plan_runs=plan_runs, kept_texts=kept_texts,
-                            folds=reads.folds,
+                            folds=reads.folds, programmes=reads.reader,
+                            talk_reads=TalkReadQueue(task_queue, store, registry, reads.folds, talk_read_enabled) if task_queue is not None else None,
                             fold_ends=FoldEnds(store, kernel.sittings, kept_texts.keep if kept_texts is not None else None))
     return CoachingWiring(hooks, engine)

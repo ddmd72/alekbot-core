@@ -33,12 +33,14 @@ from ..domain.coaching.names import ClaimState, PlanKind, RecordKind, SittingSta
 from ..domain.coaching.plan_run import PlanRunMark
 from ..domain.coaching.records import (DayClaim, EvidenceRecord, NoteRecord, PackPart, PlanRecord, ProgrammeRoot,
                                        SittingRecord, ValueRecord)
+from ..domain.coaching.talk_read import TalkReadMark
 from ..domain.coaching.store_calls import (Appended, CoachingRecord, CommitNames, CommitReads, CommitWrites,
                                            Committed, Page, PointerMark, ProjectionRead, SittingChange)
 
 Apply = Callable[[CommitReads], CommitWrites]
 Change = Callable[[Optional[SittingRecord], Optional[PointerMark]], Optional[SittingChange]]
 MoveRun = Callable[[Optional[PlanRunMark]], Optional[PlanRunMark]]
+MoveTalk = Callable[[Optional[TalkReadMark]], Optional[TalkReadMark]]
 
 
 class CoachingStorePort(ABC):
@@ -168,6 +170,14 @@ class CoachingStorePort(ABC):
     async def move_plan_run(self, user_id: str, slug: str, move: MoveRun) -> Optional[PlanRunMark]:
         """In one transaction, `move` over the stored mark: what it answers is stored and answered; None leaves the mark as it
         is. `move` may run more than once."""
+
+    @abstractmethod
+    async def talk_read(self, user_id: str, slug: str) -> Optional[TalkReadMark]:
+        """The mark of the talk to be read (`talk_read.py`), or None: no talk was ever taken."""
+
+    @abstractmethod
+    async def move_talk_read(self, user_id: str, slug: str, move: MoveTalk) -> Optional[TalkReadMark]:
+        """`move_plan_run`'s promise, over that mark."""
 
     @abstractmethod
     def programme_records(self, user_id: str, slug: str) -> AsyncIterator[CoachingRecord]:

@@ -957,6 +957,13 @@ deploy key unless stated; set one by hand only for a test, a lasting value goes 
   the courses go on, their lessons and records as they are, and only the fold's own additions stop, from the next fold on. A lesson the learner left without a goodbye is then closed by its day's end, with no homework sent: the fold leaves that as an errand to the tutor. What
   a fold wrote before stays. No deploy key: a value set by hand is gone after the next `make deploy`, so a lasting off is a
   change of the deploy or of the default.
+- **A folded talk read once more.** `COACHING_TALK_READ` (main service; read at each fold and each reading in
+  `project_flags.talk_read_enabled`, no deploy key): `assessments`, the default when unset, has the finished assessment meetings of a
+  course read by a model after their fold (`decisions/fold_writes_type_records.md`, "Amendment"); `off`: no talk is kept past its fold,
+  and one kept already is deleted unread. The fold is the same either way. The two tokens of the reader
+  (`COGNITIVE_PROCESS_COACHING_TALK_READER`, `OUTPUT_FORMAT_COACHING_TALK_READER`), its profile and its blueprint are uploaded before
+  the first deploy with this switch: without them a reading fails, and after five, in twelve hours, the meeting goes unread. A value set by hand is
+  gone after the next `make deploy`.
 - **Memory telemetry.** `MEMORY_TELEMETRY=off` and `MEMORY_SAMPLE_INTERVAL_S` (§ Memory telemetry sink above).
 
 **Drive indexing.**

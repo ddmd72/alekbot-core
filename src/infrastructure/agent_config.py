@@ -459,6 +459,21 @@ class CoachingPlanCheckerConfig:
     max_tokens: int = 64_000
 
 
+# CoachingTalkReaderAgent: one call over a finished sitting's talk and a list of the programme's bricks, run by the
+# coaching_talk_read worker task (never on the chat path), on the project's own execution setting. The bounds are the
+# plan checker's, for the same kind of call.
+@dataclass
+class CoachingTalkReaderConfig:
+    # One model call, at the project's thinking effort.
+    call_timeout_s: int = 1_200
+    # The whole agent run: one call at its full length, and re-asks in the time left.
+    timeout_ms: int = 1_320_000
+    # Retries of an answer that is not the shape: the request again with the answer and what is wrong with it.
+    max_parse_retries: int = 2
+    # The output ceiling, Smart's own: the thinking spends from the same budget.
+    max_tokens: int = 64_000
+
+
 # ProjectKeepaliveAgent (decisions/project_cache_keepalive.md): one request that reads a project's cached prefix and
 # generates nothing (`LLMRequest.prefill_only`), run by the project_keepalive worker task (never on the chat path).
 @dataclass
@@ -519,6 +534,7 @@ FACT_PROFILER = FactProfilerAgentConfig()
 EMAIL_CARD = EmailCardAgentConfig()
 PROJECT_FOLD = ProjectFoldAgentConfig()
 COACHING_PLAN_CHECKER = CoachingPlanCheckerConfig()
+COACHING_TALK_READER = CoachingTalkReaderConfig()
 PROJECT_KEEPALIVE = ProjectKeepaliveAgentConfig()
 DRIVE_TRANSCRIBER = DriveTranscriberAgentConfig()
 

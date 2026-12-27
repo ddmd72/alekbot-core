@@ -154,6 +154,10 @@ class BothProvidersUnavailableError(LLMError):
         self.primary_cause = primary_cause
 
 
+class TalkReaderUnavailable(RuntimeError):
+    """The reading of a coaching sitting's talk gave no answer to use: its prompt, its model or its answer."""
+
+
 class TranscriptLockedError(LLMError):
     """Terminal error: a primary FAILOVER error hit mid-transcript and
     same-provider retries were exhausted (or the breaker is open), so we

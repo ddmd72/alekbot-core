@@ -24,6 +24,11 @@ The same item may come again, since a stored fold is applied again after a crash
 on record when an observation of the same message, kind, fields and words stands; the type looks at `talk.on_record`
 for its own idea of "the same thing", whoever wrote it, and guards its own ledgers.
 
+**A talk read once more, after the fold** (`ReadsTalk`, hook 10): the fold keeps the project's files and notes a record only
+beside that, so a type may have a finished sitting read by a model that has nothing else to do. The kernel holds the turns,
+makes the calls and writes; the type says which sittings it reads, what the model is asked, which items an answer comes to
+and, once these stand on record, which values follow. Its items go through the same checks as the fold's.
+
 Public interface:
     FoldTurn, FoldWrite                       the hooks' shapes (`domain/coaching_hooks.py`)
     FoldTalk(programme, facts, zone, turns, days, on_record, since_day, of_files, evidence, quiet, replaced) with .before(turn),
@@ -34,6 +39,8 @@ Public interface:
     result_of(answer) -> FoldResult           what the coaching tool's answer to one item came to
     TypeFold                                  the protocol a type's services package implements
     KeepsGaps                                 what one that counts gaps implements beside it
+    TalkReading(sittings, numbers), TalkRequest(text, name, given)
+    ReadsTalk                                 what one that has a finished talk read by a model implements beside it
 """
 from __future__ import annotations
 
@@ -45,7 +52,7 @@ from ...coaching_hooks import FoldTurn as FoldTurn
 from ...coaching_hooks import FoldWrite as FoldWrite
 from ..bound_programme import BoundProgramme
 from ..facts import Facts
-from ..records import EvidenceRecord
+from ..records import EvidenceRecord, SittingRecord
 from ..write_call import WriteAnswer
 from .services import ProgrammeRef
 
@@ -119,13 +126,15 @@ class FoldItem:
 class FoldResult:
     """What came of an item: the ids written, or `already` on record, or why it was refused (for the log, never told).
     `left`: what was written is a reason for leaving a gap as it is. `filled`: the gap it names is filled, which the talk's
-    facts, read before the items, do not show."""
+    facts, read before the items, do not show. `broken`: refused because something failed, not for what the item says: the
+    same item may be taken later."""
 
     written: Tuple[str, ...] = ()
     already: bool = False
     refused: str = ""
     left: bool = False
     filled: bool = False
+    broken: bool = False
 
 
 @dataclass(frozen=True)
@@ -142,7 +151,7 @@ def result_of(answer: WriteAnswer) -> FoldResult:
     """The outcome of a call of `item.programme.write` with one record: written, on record already, or the refusal's line."""
     if answer.written:
         return FoldResult(written=answer.written)
-    return FoldResult(refused=answer.text.split("\n")[-1]) if answer.failed else FoldResult(already=True)
+    return FoldResult(refused=answer.text.split("\n")[-1], broken=answer.broken) if answer.failed else FoldResult(already=True)
 
 
 class TypeFold(Protocol):
@@ -161,3 +170,49 @@ class TypeFold(Protocol):
 class KeepsGaps(Protocol):
     async def gaps(self, talk: FoldTalk) -> Tuple[Gap, ...]:
         """What the record lacks as `talk` holds it, each once: the ones the fold's request names."""
+
+
+@dataclass(frozen=True)
+class TalkReading:
+    """What of a `FoldTalk` is read now. `sittings`: the ones the type reads (`ReadsTalk.reads_sitting`) that turns of
+    `numbers` belong to, the oldest first. `numbers`: the turns of these sittings nobody has read yet: they alone can carry a
+    quote. Every other turn of the talk is there to be understood by: what was said around the sitting, what an earlier
+    reading has read, and the day's earlier words out of the archive (no `id`, not `typed`)."""
+
+    sittings: Tuple[SittingRecord, ...]
+    numbers: FrozenSet[int]
+
+
+@dataclass(frozen=True)
+class TalkRequest:
+    """One call of the model: the `text` it reads, a name for the log ("1 of 2"), and `given`, what the type's own reader is to
+    be told beside the text, by that reader's names; the kernel looks into neither. The calls of one reading are made side by
+    side, and nothing is written until every one has answered."""
+
+    text: str
+    name: str = ""
+    given: Mapping[str, Any] = field(default_factory=dict)
+
+
+@runtime_checkable
+class ReadsTalk(Protocol):
+    """In the order the kernel asks. It may ask all of it again after a crash or a call that gave no answer, so each method
+    answers from what it is given and from the records, and writes nothing itself."""
+
+    def reads_sitting(self, sitting: SittingRecord) -> bool:
+        """Whether a talk is read for this sitting. Asked at the fold too, so it reads nothing but the record."""
+
+    async def requests(self, talk: FoldTalk, reading: TalkReading) -> Tuple[TalkRequest, ...]:
+        """The calls to make, one answer each; none: there is nothing to ask, and the talk counts as read."""
+
+    def items(self, talk: FoldTalk, reading: TalkReading, request: TalkRequest,
+              answer: Mapping[str, Any]) -> Tuple[FoldWrite, ...]:
+        """What the answer (a JSON object, as the model gave it) to `request` asks to be written: items that rest on a turn
+        of `reading.numbers`; the kernel drops any other. Each comes back through `TypeFold.write`. An answer that has no
+        shape of one raises ValueError: it counts as no answer, and the talk is read again later."""
+
+    async def labels(self, talk: FoldTalk, reading: TalkReading, requests: Tuple[TalkRequest, ...],
+                     answers: Tuple[Mapping[str, Any], ...]) -> Tuple[FoldWrite, ...]:
+        """The values that follow, once every item has been written or refused (`answers` in the order of `requests`): `talk` is read anew, so its `evidence` and
+        `on_record` hold what the items came to. Items that name what is on record (`FoldWrite.record`), written like the
+        others; the same input gives the same items."""

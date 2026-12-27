@@ -29,7 +29,7 @@ from src.services.memory_inbox_final_task import MemoryInboxFinalTask
 from src.services.memory_inbox_sweep_task import MemoryInboxSweepTask
 from src.services.memory_inbox_triage_task import MemoryInboxTriageTask
 from src.services.project_draft_event_task import ProjectDraftEventTask
-from src.services.project_fold_task import ProjectFoldTask
+from src.services.project_fold_task import FoldSideServices, ProjectFoldTask
 from src.services.project_session_service import ProjectSessionService
 from tests.support.memory_inbox_rhythm import (
     UTC, FakePass, Languages, Notifier, ProfileStep, Rig, final_outcome, triage_outcome,
@@ -52,7 +52,9 @@ _TASK_TYPES = {"execute_reminder", "video_generation_polling", "deep_research_fa
                # COACHING_PLATFORM_RFC §5.4.8: and the run that makes the next plan after the reply
                "coaching_plan_run",
                # COACHING_PLATFORM_RFC §5.4.9: and the look that gives a client the text a closed sitting keeps
-               "coaching_kept_text"}
+               "coaching_kept_text",
+               # COACHING_PLATFORM_RFC §5.7 (hook 10): and the reading of a folded talk
+               "coaching_talk_read"}
 
 
 class _Factory:
@@ -427,3 +429,39 @@ def test_the_fold_runner_knows_the_types_whose_hints_stay_from_the_service_that_
                                 factory=object())
     assert bundle.side.hints_stay == {"learning"}
     assert build_worker_tasks(**_deps(object(), project_fold=bundle))["project_fold"]._hints_stay == {"learning"}
+
+
+async def test_the_reading_of_a_folded_talk_is_built_from_the_folds_own_parts_and_the_tick_looks_after_it_either_way():
+    from src.services.coaching.talk_keeper import TalkKeeper
+    from src.services.coaching.talk_read_task import TalkReadTask
+    engine = SimpleNamespace(registry=object(), store=object(), reader=object(), settle=object(), mirror=None, gate=object(),
+                             deadline_seconds=600, plan_runs=SimpleNamespace(before_day=object()), kept_texts=object(),
+                             folds={}, talk_reads=object(), programmes=SimpleNamespace(read=object()))
+    writes, reader = object(), object()
+    fold = SimpleNamespace(store=object(), files=object(), packages=object(), run_fold=object(), agent_budget_s=1,
+                           side=FoldSideServices(writes=writes))
+    deps = _deps(object(), coaching=engine, project_store=object(), project_fold=fold,
+                 notification_service=SimpleNamespace(notify=object(), post_to_workroom=object()))
+    unread = build_worker_tasks(**deps)
+    assert await unread["coaching_talk_read"]({"task_type": "coaching_talk_read"}, {}) == ({"error": "not configured"}, 501)
+    assert type(unread["coaching_day_tick"]._talks) is TalkKeeper
+    task = build_worker_tasks(**deps, talk_reader=reader)["coaching_talk_read"]
+    assert type(task) is TalkReadTask and task._write is writes and task._ask is reader
+    assert task._queue is engine.talk_reads and task._read is engine.programmes.read and task._projects is deps["project_store"]
+
+
+@pytest.mark.parametrize("reader, kept", [(None, False), (object(), True)])
+async def test_no_talk_is_kept_past_its_fold_while_nobody_is_there_to_read_it(reader, kept):
+    from src.composition.application_graph import _project_fold_task
+    from src.domain.coaching.registry import CoachingRegistry
+    from src.domain.coaching_hooks import no_talk_leaves
+
+    async def talk_leaves(user_id, project, moment, numbers):
+        return True
+    container = SimpleNamespace(workspace_service=object(), workspace_store=object(), project_texts=None, project_awaiting_answers=None)
+    projects = SimpleNamespace(store=object(), packages=object(), sessions=SimpleNamespace(hints_stay=frozenset()))
+    engine = SimpleNamespace(folds={}, write=object(), fold_ends=None, talk_reads=SimpleNamespace(talk_leaves=talk_leaves))
+    basis = SimpleNamespace(coaching_registry=CoachingRegistry.build([]), coaching_store=object())
+    fold = _project_fold_task(container, projects, SimpleNamespace(factory=object()), basis, SimpleNamespace(read=object()),
+                              engine, reader)
+    assert fold.side.talk_leaves is (talk_leaves if kept else no_talk_leaves)

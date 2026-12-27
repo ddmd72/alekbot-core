@@ -10,6 +10,10 @@ What is written there nobody sees being written, so each question is asked in th
 | might this hold the phrase, so that it could have been read there, or was not missed (`may_hold`) | any part of any of its forms, accents let go, also inside a longer word | finding one that is not there |
 | how much of this was read elsewhere (`copied`) | the words that lie in a run of `RUN` or more shared with it, or all of them when the whole stands there | counting an echo that was the learner's own |
 
+A tutor builds on what the learner writes, so their own words come back to them in the tutor's lines. So `copied` lets a run go
+that stands in `own`, what the learner had written before the text that holds it: they did not learn it there. This holds for
+runs alone; one or two words that stand there whole are too few to know whose they are.
+
 A phrase is kept in `words.md` as a note for people: its forms parted by a slash, a gap as "…", a remark in brackets at
 its end. `holds` takes each form that stands on its own and lets the gap hold any words; a slash inside a word
 leaves no form it could be sure of, so nothing is found. A language written without spaces has no words to compare here, so
@@ -19,7 +23,7 @@ Public interface:
     RUN
     holds(text, phrase) -> bool
     may_hold(text, phrase) -> bool
-    copied(text, shown) -> int         how many of the text's words were read in `shown`
+    copied(text, shown, own=()) -> int      how many of the text's words were read in `shown`; `own`: see above
     word_count(text) -> int
     same(phrase, said) -> bool         whether what was said is the kept phrase itself, or one of its forms
 """
@@ -27,7 +31,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from typing import Final, List, Sequence, Set, Tuple
+from typing import Final, Iterable, List, Sequence, Set, Tuple
 
 from ...emphasis import as_read
 
@@ -89,11 +93,16 @@ def may_hold(text: str, phrase: str) -> bool:
     return any(_might(words, part) for part in parts)
 
 
-def copied(text: str, shown: str) -> int:
+def _runs(words: Sequence[str]) -> Set[Tuple[str, ...]]:
+    return {tuple(words[i:i + RUN]) for i in range(len(words) - RUN + 1)}
+
+
+def copied(text: str, shown: str, own: Iterable[str] = ()) -> int:
     words, there = _plain(text), _plain(shown)
-    if words and (_run_from(there, words, 0) >= 0 or not _spaced("".join(words)) and "".join(words) in "".join(there)):
+    if words and (len(words) < RUN and _run_from(there, words, 0) >= 0
+                  or not _spaced("".join(words)) and "".join(words) in "".join(there)):
         return len(words)
-    runs: Set[Tuple[str, ...]] = {tuple(there[i:i + RUN]) for i in range(len(there) - RUN + 1)}
+    runs = _runs(there).difference(*(_runs(_plain(said)) for said in own))
     read: Set[int] = set()
     for i in range(len(words) - RUN + 1):
         if tuple(words[i:i + RUN]) in runs:

@@ -16,6 +16,12 @@ def fold_type_writes_enabled() -> bool:
     return os.getenv("PROJECT_FOLD_TYPE_WRITES", "").strip().lower() not in ("0", "false", "no", "off")
 
 
+def talk_read_enabled() -> bool:
+    """`COACHING_TALK_READ` (`assessments`, the default: the finished assessment meetings of a course; `off`, or 0/false/no), read at each fold and at each reading: off, a folded talk is not
+    kept to be read once more, and one kept already is deleted unread (`services/coaching/talk_read_task.py`)."""
+    return os.getenv("COACHING_TALK_READ", "").strip().lower() not in ("0", "false", "no", "off")
+
+
 def playbook_pilot_enabled() -> bool:
     """`PROJECT_PLAYBOOK_PILOT` (off unless set to 1/true/yes/on): the playbook engine of the project pilot (alek-ops
     design `project_pm_concept.md`, "Pilot"). Read once, by composition (`playbook_pilot_setup.install_playbook_pilot`);

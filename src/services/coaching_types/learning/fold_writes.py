@@ -18,22 +18,33 @@ nor the phrases a call is told of are changed by it. Evidence goes through the r
 The fold may name the typical mistake an error is a case of, by an id it has read, and it can open no page. So the text of
 the course's page stands before the places. It is read only for a talk that has places, once a fold.
 
+**A finished assessment meeting is read once more** (the kernel's `ReadsTalk`; `services/coaching/talk_read_task.py`): the intake's sittings,
+the ones without a plan line, and no lesson yet. The list of the bricks goes out in one call or two (`talk_list.py`) with the same talk
+(`talk_shown.py`); each quote comes back as an item of the kind `brick`, judged and written like the fold's; the labels follow by rule from
+what is on record then (`brick_label.py`). Without a shelf nobody knows how a brick stands, so no talk is read.
+
 A refusal, the write's own among them, is a reason in the kernel's log line and nothing else: ids, never the learner's words.
 
 Public interface:
-    LearningFold(record_word, ledger, things, mistakes=None, shelf=None)      the kernel's `TypeFold` and `KeepsGaps`;
+    LearningFold(record_word, ledger, things, mistakes=None, shelf=None)      the kernel's `TypeFold`, `KeepsGaps` and `ReadsTalk`;
                                                                   `mistakes`: the text of the page for a programme, its
                                                                   facts and the level answered (None: no list); `shelf`: see above
         .answer_kinds
         .gaps(talk) -> tuple of Gap              awaitable
         .places(talk) -> str                     awaitable
         .write(item) -> FoldResult               awaitable
+        .reads_sitting(sitting), .requests(talk, reading), .items(…), .labels(…)      `ReadsTalk`
+    READER_LANGUAGE, READER_BRICKS               what `TalkRequest.given` holds for the reader's call
 """
 from __future__ import annotations
 
 from typing import Any, Awaitable, Callable, FrozenSet, Mapping, Optional, Tuple, Union
 
-from ....domain.coaching.api import Facts, FoldItem, FoldResult, FoldTalk, Gap, ProgrammeRef
+from ....domain.coaching.api import (TRIAL_LINE, Facts, FoldItem, FoldResult, FoldTalk, FoldWrite, Gap, ProgrammeRef,
+                                     SittingRecord)
+from ....domain.coaching.extension.fold import TalkReading, TalkRequest
+from ....domain.coaching_types.learning.brick_label import brick_labels
+from ....domain.coaching_types.learning.call_course import course_language
 from ....domain.coaching_types.learning.fold_amends import FACT, LEAVE, Amended, amended
 from ....domain.coaching_types.learning.fold_end import LESSON_END, End
 from ....domain.coaching_types.learning.fold_gaps import Shelf, amend_text, lacks
@@ -43,12 +54,18 @@ from ....domain.coaching_types.learning.learner_record_texts import LEARNER_RECO
 from ....domain.coaching_types.learning.lesson_ops import HOMEWORK_PARAM
 from ....domain.coaching_types.learning.lesson_rule import FOLD, CourseThings
 from ....domain.coaching_types.learning.pages import WORDS_LEDGER
+from ....domain.coaching_types.learning.talk_answer import brick_writes, read_answer
+from ....domain.coaching_types.learning.talk_list import brick_calls
+from ....domain.coaching_types.learning.talk_shown import talk_text
 from ....domain.workspace import WorkspaceCall, WorkspaceResult
+from ....utils.logger import logger
 from .lesson_desk import SITTING_STEP
 
 FOLD_ORIGIN = "background:project_fold"
 _ALL_ROWS = 100_000                          # every phrase of the course: a cut list would call a kept one new
 _WORDS_REFUSED, _EVIDENCE_REFUSED = "the words file did not take it", "the record did not take it"
+
+READER_LANGUAGE, READER_BRICKS, _IDS = "language", "bricks", "ids"
 
 RecordWord = Callable[..., Awaitable[WorkspaceResult]]              # `WordsLedgerService.learner_record`
 Ledger = Callable[[ProgrammeRef, str, int], Awaitable[Tuple[Mapping[str, Any], ...]]]  # `LearningServices.ledger`
@@ -104,7 +121,36 @@ class LearningFold:
         if isinstance(verdict, Observation):
             answer = await item.programme.write({"step": SITTING_STEP, "records": [verdict.record]})
             return FoldResult(written=answer.written, left=item.write.kind == LEAVE) if answer.written else FoldResult(
-                refused=_EVIDENCE_REFUSED if answer.failed else "", already=not answer.failed)
+                refused=_EVIDENCE_REFUSED if answer.failed else "", already=not answer.failed, broken=answer.broken)
         done = await self._record_word(WorkspaceCall(programme.user_id, FOLD_ORIGIN), programme.slug, LEARNER_RECORD_TOOL,
                                        verdict.args, item.day, capped=False)
         return FoldResult(refused=_WORDS_REFUSED) if done.failed else FoldResult(written=(str(verdict.args.get("id") or "word"),))
+
+    # ------------------------------------------------------------------------- a finished meeting read once more
+
+    def reads_sitting(self, sitting: SittingRecord) -> bool:
+        return self._shelf is not None and sitting.line == TRIAL_LINE
+
+    async def requests(self, talk: FoldTalk, reading: TalkReading) -> Tuple[TalkRequest, ...]:
+        if self._shelf is None:
+            return ()
+        calls = brick_calls(talk, self._things, await self._shelf(talk.programme), reading.numbers)
+        text, language = talk_text(talk, reading), course_language(talk.facts)
+        return tuple(TalkRequest(text, f"{n} of {len(calls)}", {READER_LANGUAGE: language, READER_BRICKS: tuple(call.text.split("\n")),
+                                                               _IDS: call.ids}) for n, call in enumerate(calls, start=1))
+
+    def items(self, talk: FoldTalk, reading: TalkReading, request: TalkRequest,
+              answer: Mapping[str, Any]) -> Tuple[FoldWrite, ...]:
+        found = read_answer(answer, request.given[_IDS])
+        if found.unlisted or found.unread:
+            logger.info("[LearningFold] %s:%s call %s: bricks=%d, left out: not listed %d, not readable %d",
+                        talk.programme.user_id[:8], talk.programme.slug, request.name, len(found.bricks), found.unlisted,
+                        found.unread)
+        return brick_writes(found)
+
+    async def labels(self, talk: FoldTalk, reading: TalkReading, requests: Tuple[TalkRequest, ...],
+                     answers: Tuple[Mapping[str, Any], ...]) -> Tuple[FoldWrite, ...]:
+        if self._shelf is None:
+            return ()
+        readings = [brick for request, answer in zip(requests, answers) for brick in read_answer(answer, request.given[_IDS]).bricks]
+        return brick_labels(talk, self._things, await self._shelf(talk.programme), readings, reading.numbers)

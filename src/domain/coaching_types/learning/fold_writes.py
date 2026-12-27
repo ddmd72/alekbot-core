@@ -16,6 +16,7 @@ for a phrase of the other side (`extension/fold.py`). Here is what an item of ea
 | `heard` | `meaning` | the quoted phrase of the tutor's answer is not kept yet in any of its forms, is no more than a phrase, and is at most the third to recognise added on that day |
 | `verdict` | `item`, `verdict` | the item is one the course's pack teaches; nothing of the message says otherwise of it. `right`: what had been shown is known, and no words of the quote were read that day (`said_words.copied`) |
 | `sample` | `help` | the message has none; what had been shown is known; less than half of the message was read that day |
+| `brick` | `item`, `verdict` | a verdict of the reading of a whole sitting, not one the fold's own answer is told of: `fold_bricks.py` |
 | `error` | `mistake`, `item` | the pack has what it names; no error stands on the same words. One that stands on just these words with no id is that very mistake: it is given the ids |
 
 **Read that day** (`_shown`): every answer of the client's day before the message, a daily message among them, and the
@@ -35,7 +36,7 @@ Whether a hint had been given, whether an answer fits what a phrase means and wh
 judgement: no code can tell.
 
 Public interface:
-    RESULT, HEARD, VERDICT_ITEM, SAMPLE_ITEM, ERROR_ITEM, KINDS, ANSWER_KINDS
+    RESULT, HEARD, VERDICT_ITEM, SAMPLE_ITEM, ERROR_ITEM, KINDS, ANSWER_KINDS      the kinds the fold's text offers
     HEARD_A_DAY, PHRASE_WORDS
     Refusal                                      why an item was refused; its value goes to the log
     ALREADY
@@ -47,17 +48,17 @@ Public interface:
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
-from enum import Enum
-from typing import Any, Callable, Dict, Final, FrozenSet, Iterable, List, Mapping, Optional, Sequence, Tuple, Union
+from typing import Callable, Dict, Final, FrozenSet, Iterable, Mapping, Optional, Sequence, Tuple
 
-from ...call_text_markdown import call_project_file_start
-from ...coaching.api import EvidenceRecord, FoldItem, FoldTalk, FoldTurn
+from ...coaching.api import FoldItem, FoldTalk, FoldTurn
 from ...emphasis import as_read
-from ...local_time import known_zone
 from . import said_words
-from .learner_record_texts import OP_SEND_SHEET
-from .lesson_ops import lesson_evidence
+from .fold_bricks import BRICK, brick
+from .fold_judging import (
+    ALREADY as ALREADY, SKILL as _SKILL, Already as Already, Judged as Judged, Observation as Observation,
+    Refusal as Refusal, Row, WordRecord as WordRecord, named_in as _named, observed as _observed, of_message as _of,
+    overlaps as _overlap, read_there as _read_there, replied_to as _replied_to, seen as _seen,
+    sheet_sent as _sheet_sent, shown as _shown, text_of as _text)
 from .lesson_rule import CourseThings
 from .vocabulary import ERROR, SAMPLE, VERDICT
 from .word_schedule import USE_RECOGNISE, USE_SAY, WordClock, WordResult, clock_from_fields
@@ -67,102 +68,12 @@ KINDS: Final[Tuple[str, ...]] = (RESULT, HEARD, VERDICT_ITEM, SAMPLE_ITEM, ERROR
 ANSWER_KINDS: Final[FrozenSet[str]] = frozenset({HEARD})
 HEARD_A_DAY: Final[int] = 3
 PHRASE_WORDS: Final[int] = 15                # a phrase is one sentence of life, never a passage
-_SKILL: Final[str] = "writing"               # what was typed shows no other
 _RIGHT, _WRONG = "right", "wrong"
 _HELP: Final[Tuple[str, ...]] = ("alone", "with_help")
 _MARKUP: Final[str] = " *_~`\"“”„«»‹›|>#"
 _CUT_OFF: Final[str] = " ,;:-\u2013\u2014"
 _PAIRS: Final[Tuple[Tuple[str, str], ...]] = (("\u00bf", "?"), ("\u00a1", "!"))
 _MEANINGS: Final = re.compile(r"[;,/()]")
-_SHEET: Final = re.compile(rf'"op\\*":\s*\\*"\s*{OP_SEND_SHEET}\b', re.IGNORECASE)      # in the tool calls of a turn
-Row = Mapping[str, Any]
-
-
-class Refusal(str, Enum):
-    KIND = "no kind the fold writes"
-    NOT_TYPED = "the learner did not type these words, or nobody knows"
-    FIELDS = "a field is missing or holds what it does not take"
-    NO_WORD = "no such phrase among those kept, or its line does not read"
-    NOT_ASKED_NOW = "the tutor has taken the phrase out of the rounds, and a result would put it back"
-    ANSWERED = "the phrase has its result of that day, or a later one"
-    ADDED_THAT_DAY = "the phrase was added that day or after it"
-    DAY_NOT_SEEN = ("part of that day, or what the message answers, is not in this talk (an earlier fold, a call), so what "
-                    "had been shown is not known")
-    NOT_FIRST = "it was not the first time that day"
-    NOT_IN_QUOTE = "the quoted words do not hold the phrase as it is kept"
-    HOLDS_IT = "the message may hold the phrase, so it was not missed"
-    NOT_ASKED = "nothing after the message names the phrase, so nothing shows that it was asked for"
-    SHOWN = "it could be read in what the learner had been sent"
-    NOT_MET = "the answer they replied to does not hold the phrase"
-    NO_MEANING = "the phrase is kept without its meaning, so whether that was given is not known"
-    MEANING_SHOWN = "its meaning may stand in what the learner had been sent"
-    SAID_BACK = "the reply holds the phrase itself, so it may only say it back or ask"
-    NO_PHRASE = "the quoted words are no phrase"
-    KEPT = "the phrase is kept already"
-    DAY_FULL = "that day has its phrases to recognise"
-    UNKNOWN_ID = "the course's pack has no such id"
-    STANDS = "the record says otherwise of the same words, and stands"
-    NO_ANSWER = "the record it names is no answer of the learner's that a fold puts right"
-    NOT_CITED = "it cites no answer on that item in that skill, or something else beside them"
-    MISSED_SINCE = "no right answer is cited that stands after every miss"
-    NOT_THEIR_WORD = "nobody said that no homework is wanted in the words it gives"
-    NO_GAP = "no gap the fold was asked about has that name"
-
-
-class Already(Enum):
-    ALREADY = "already"
-
-
-ALREADY: Final = Already.ALREADY
-
-
-@dataclass(frozen=True)
-class WordRecord:
-    args: Mapping[str, Any]
-
-
-@dataclass(frozen=True)
-class Observation:
-    record: Mapping[str, Any]
-
-
-Judged = Union[Refusal, WordRecord, Observation, Already]
-
-
-def _text(fields: Mapping[str, Any], name: str) -> str:
-    value = fields.get(name)
-    return " ".join(value.split()) if isinstance(value, str) else ""
-
-
-# ----------------------------------------------------------------------------- what they had been sent
-
-
-def _replied_to(talk: FoldTalk, turn: FoldTurn) -> Optional[FoldTurn]:
-    return next((t for t in reversed(talk.turns) if t.number < turn.number and t.answer.strip()), None)
-
-
-def _shown(talk: FoldTalk, turn: FoldTurn) -> Tuple[str, ...]:
-    """The answers the learner could have read it in (module docstring)."""
-    last, before = _replied_to(talk, turn), talk.before(turn)
-    return tuple(t.answer for t in (*((last,) if last is not None and last not in before else ()), *before) if t.answer.strip())
-
-
-def _sheet_sent(talk: FoldTalk, turn: FoldTurn) -> bool:
-    last = _replied_to(talk, turn)
-    return any(_SHEET.search(t.tools) for t in (*talk.before(turn), *((last,) if last is not None else ())))
-
-
-def _called(talk: FoldTalk, turn: FoldTurn) -> bool:
-    """Whether a call of that day began before the message; one whose file does not say when may have."""
-    at = turn.at.astimezone(known_zone(talk.zone)).replace(tzinfo=None)
-    calls = {e.source.file.rsplit("/", 1)[-1] for e in talk.of_files
-             if e.source.file and e.envelope.on == talk.days[turn.number]}
-    return any(start is None or start <= at for start in map(call_project_file_start, calls))
-
-
-def _seen(talk: FoldTalk, turn: FoldTurn) -> bool:
-    """Whether `_shown` is all of it (module docstring, "Known")."""
-    return talk.sees_day_before(turn) and talk.sees_up_to(turn, _replied_to(talk, turn)) and not _called(talk, turn)
 
 
 def _read(texts: Iterable[str], phrase: str) -> bool:
@@ -288,37 +199,6 @@ def _heard(item: FoldItem, rows: Sequence[Row], things: CourseThings) -> Judged:
     return WordRecord({"kind": "word", "op": "add", "word": phrase, "meaning": meaning, "use": USE_RECOGNISE})
 
 
-# ----------------------------------------------------------------------------- evidence
-
-
-def _observed(item: FoldItem, kind: str, fields: Mapping[str, str], quote: bool = True) -> Observation:
-    """The item as `learner_record` hands a lesson's evidence on. A sample is the message whole, so it quotes nothing."""
-    sent = {"kind": kind, "fields": {**fields, "skill": _SKILL}, "why": item.write.why, **({"quote": item.words} if quote else {})}
-    return Observation(lesson_evidence({"evidence": [sent]})[0])
-
-
-def _of(item: FoldItem, kind: str) -> List[EvidenceRecord]:
-    return [e for e in item.talk.on_record.get(item.turn.number, ()) if e.evidence_kind == kind]
-
-
-def _overlap(item: FoldItem, held: EvidenceRecord) -> bool:
-    """Whether the evidence rests on words the item quotes; one whose words are not found in the message may."""
-    words, quoted, stands = (as_read(text) for text in (item.turn.words, item.words, held.answer_text))
-    one, other = words.find(quoted), words.find(stands)
-    return one < 0 or other < 0 or one < other + len(stands) and other < one + len(quoted)
-
-
-def _named(value: str, known: Iterable[str]) -> str:
-    """The id as the pack writes it; "" for one it does not have."""
-    return next((i for i in known if i.casefold() == value.casefold()), "")
-
-
-def _read_there(item: FoldItem, rows: Sequence[Row]) -> Tuple[str, ...]:
-    """What the words of a message may have been read in: `_shown`, and the phrases a sheet may have held."""
-    sheet = (str(row.get("word") or "") for row in rows) if _sheet_sent(item.talk, item.turn) else ()
-    return (*_shown(item.talk, item.turn), *sheet)
-
-
 def _verdict(item: FoldItem, rows: Sequence[Row], things: CourseThings) -> Judged:
     named, verdict = _text(item.write.fields, "item"), _text(item.write.fields, "verdict").lower()
     if not named or verdict not in (_RIGHT, _WRONG):
@@ -378,7 +258,7 @@ def _error(item: FoldItem, rows: Sequence[Row], things: CourseThings) -> Judged:
 
 
 _JUDGES: Final[Mapping[str, Callable[[FoldItem, Sequence[Row], CourseThings], Judged]]] = {
-    RESULT: _result, HEARD: _heard, VERDICT_ITEM: _verdict, SAMPLE_ITEM: _sample, ERROR_ITEM: _error}
+    RESULT: _result, HEARD: _heard, VERDICT_ITEM: _verdict, SAMPLE_ITEM: _sample, ERROR_ITEM: _error, BRICK: brick}
 
 
 def judged(item: FoldItem, rows: Sequence[Row], things: CourseThings) -> Judged:

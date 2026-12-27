@@ -133,7 +133,7 @@ class CoachingWriteService:
         done = len(lines) - refused
         return WriteAnswer(texts.call_answer(call.step, lines, done, refused), failed=refused > 0,
                            written=tuple(written), refused=refused, flagged=counts[0], corrected=counts[1],
-                           unresolved=counts[2], bound=counts[3] > 0)
+                           unresolved=counts[2], bound=counts[3] > 0, broken=broken)
 
     async def recorded(self, run: CoachingRun) -> Tuple[str, ...]:
         """What the turn's earlier attempts recorded (the re-run note's ids, §5.3.1), in written order."""

@@ -19,7 +19,9 @@ no coaching type is registered), the reminders gate, and with `task_dispatch` an
 task. `coaching` or `plan_checker` (`coaching_checker_setup`) or `project_store` None: the plan check answers 501. The plan
 run (COACHING_PLATFORM_RFC §5.4.8) is built with the day task, both over the engine's `plan_runs`, which it has whenever there
 is a task queue; so is the giving of a text a closed sitting keeps (§5.4.9), which posts through `notification_service`, over
-its `kept_texts`.
+its `kept_texts`. The reading of a talk after its fold (§5.7, hook 10) writes by the fold's own writer (`project_fold`) and asks
+the model through `talk_reader`; either None, or no task queue: it answers 501. What was kept to be read is looked after by the
+day tick all the same.
 """
 from typing import Any, Awaitable, Callable, Dict, Mapping, Optional, Tuple
 
@@ -27,6 +29,7 @@ from ..domain.coaching_hooks import run_every_reminder
 from ..domain.worker_task import WorkerTask
 from ..domain.notification_kind import NotificationKind
 from ..infrastructure.notification_sla import dispatch_deadline_s
+from ..infrastructure.project_flags import talk_read_enabled
 from ..ports.account_repository import AccountRepository
 from ..ports.agent_note_port import AgentNotePort
 from ..ports.alert_sink import AlertSinkPort
@@ -66,6 +69,8 @@ from ..services.coaching.day_tick_task import DayTickTask
 from ..services.coaching.plan_check_task import PlanChecker, PlanCheckTask
 from ..services.coaching.kept_text_task import KeptTextTask
 from ..services.coaching.plan_run_task import PlanRunTask
+from ..services.coaching.talk_keeper import TalkKeeper
+from ..services.coaching.talk_read_task import AskModel, TalkReadTask
 from ..services.coaching_types.learning.tutor_call_review_task import TutorCallReviewTask
 from ..services.user_notification_service import UserNotificationService
 from ..services.video_generation_delivery import deliver_video
@@ -75,7 +80,7 @@ from ..domain.config_resolution import EffectiveFor
 from .coaching_engine_setup import CoachingEngine
 from .memory_inbox_setup import MemoryInbox
 from .owner_inbox_setup import OwnerInbox
-from .project_fold_setup import ProjectFold
+from .project_fold_setup import ProjectFold, archive_text
 from .project_keepalive_setup import ProjectKeepalive
 from .tutor_call_setup import review_again, tutor_call_record, tutor_review_cutoff
 
@@ -97,7 +102,8 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
                        draft_event_marks: Optional[DedupStore] = None,
                        project_keepalive: Optional[ProjectKeepalive] = None, workspace_store: Optional[WorkspaceStorePort] = None,
                        owner_inbox: Optional[OwnerInbox] = None, plan_checker: Optional[PlanChecker] = None,
-                       geoip_download: Optional[Callable[[], Awaitable[bytes]]] = None, coaching: Optional[CoachingEngine] = None) -> Mapping[str, WorkerTask]:
+                       geoip_download: Optional[Callable[[], Awaitable[bytes]]] = None, coaching: Optional[CoachingEngine] = None,
+                       talk_reader: Optional[AskModel] = None) -> Mapping[str, WorkerTask]:
     """Task type -> runner for every task served outside `WorkerHandler` (what a None dependency means: module docstring)."""
     tasks: Dict[str, WorkerTask] = {}
     empty_answer_reporter = BackgroundEmptyAnswerReporter(alert_sink=alert_sink)
@@ -114,7 +120,7 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
         tasks["coaching_kept_text"] = DisabledTask("coaching_kept_text: not configured", 501, {"error": "not configured"})
     else:
         programme = (user_repo, project_store, coaching.store, coaching.registry)
-        tasks["coaching_day_tick"] = DayTickTask(*programme, task_dispatch, coaching.deadline_seconds, kept_texts=coaching.kept_texts)
+        tasks["coaching_day_tick"] = DayTickTask(*programme, task_dispatch, coaching.deadline_seconds, kept_texts=coaching.kept_texts, talks=TalkKeeper(coaching.store, project_store, coaching.registry))
         tasks["coaching_day"] = DayTask(*programme, coaching.reader, coaching.settle, coaching.mirror, notification_service.notify, ensure_agents, plan_first=coaching.plan_runs.before_day)
         tasks["coaching_plan_run"] = PlanRunTask(*programme, coaching.plan_runs, notification_service.notify, ensure_agents)
         tasks["coaching_kept_text"] = KeptTextTask(*programme, coaching.kept_texts, notification_service.post_to_workroom)
@@ -122,6 +128,14 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
         tasks["coaching_plan_check"] = DisabledTask("coaching_plan_check: not configured", 501, {"error": "not configured"})
     else:
         tasks["coaching_plan_check"] = PlanCheckTask(user_repo, project_store, coaching.store, coaching.registry, coaching.reader, plan_checker, on_findings=coaching.plan_runs.start if coaching.plan_runs else None)
+    if (talk_reader is None or coaching is None or project_store is None or project_fold is None
+            or coaching.talk_reads is None or coaching.programmes is None):
+        tasks["coaching_talk_read"] = DisabledTask("coaching_talk_read: not configured", 501, {"error": "not configured"})
+    else:
+        tasks["coaching_talk_read"] = TalkReadTask(
+            user_repo, project_store, coaching.store, coaching.registry, coaching.programmes.read, coaching.folds,
+            project_fold.side.writes, talk_reader, archive_text(project_fold.files), coaching.talk_reads,
+            TalkKeeper(coaching.store, project_store, coaching.registry), talk_read_enabled)
     if video_registry is None or task_dispatch is None:
         tasks["video_generation_polling"] = DisabledTask("video_generation_polling: video_registry or task_dispatch not configured", 500, {"error": "video_generation not configured"})
     else:

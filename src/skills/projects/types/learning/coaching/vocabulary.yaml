@@ -42,12 +42,13 @@ attributes:
       - {name: value, kind: enum, values: [learning-words, learning-sentences, learning-grammar, learning-independent]}
     page: levels.md
   # What the learner does with one pack item in one skill; the key is `<item>:<skill>`. A value is not required: a
-  # check can be set, or an item excused, before anything is known.
+  # check can be set, or an item excused, before anything is known. `in_part`: right in their own words, with a main
+  # corner of it not seen yet; `check` names that corner (`brick_label.py`).
   - key: "learning:item_label"
     layer: belief
     key_kind: keyed_open
     fields:
-      - {name: value, kind: enum, values: [unknown, shaky, known_paper, known_use, too_early, assumed]}
+      - {name: value, kind: enum, values: [unknown, shaky, in_part, known_paper, known_use, too_early, assumed]}
       - {name: next_check, kind: date}
       - {name: check}
       - {name: excused, kind: flag}

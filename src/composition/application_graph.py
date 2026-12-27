@@ -42,11 +42,12 @@ from src.composition.companion_inbox_setup import build_companion_inbox
 from src.composition.companion_setup import Companions
 from src.services.coaching.plan_check_task import PlanChecker
 from src.services.coaching.programme_reader import ProgrammeReader
+from src.services.coaching.talk_read_task import AskModel
 from src.services.coaching_types.learning.tutor_call_service import TutorCallService
-from src.domain.coaching_hooks import FeedHook, no_fold_writes
+from src.domain.coaching_hooks import FeedHook, no_fold_writes, no_talk_leaves
 from src.services.coaching_types.learning.course_choice_service import CourseChoiceService
 from src.services.voice_bound_project import VoiceBoundProject
-from src.composition.coaching_checker_setup import build_plan_checker
+from src.composition.coaching_checker_setup import build_plan_checker, build_talk_reader
 from src.composition.coaching_engine_setup import CoachingEngine, build_coaching_reads, build_coaching_wiring
 from src.composition.coaching_setup import StoredPacks, coaching_export, coaching_fold_records, coaching_fold_writes, learning_feed, with_client_root
 from src.composition.file_delivery_setup import FileDelivery, build_file_delivery
@@ -369,12 +370,13 @@ def build_application_graph(config: dict, db_client: Any, packs: Optional[Stored
                                        projects=projects.sessions, project_folds=projects.fold_scheduler,
                                        project_keepalive=projects.keepalive_scheduler,
                                        project_commands=project_commands, project_drafts=drafts.service, owner_inbox=owner_inbox.chat if owner_inbox is not None else None)
+    talk_reader = build_talk_reader(agents.factory, container.prompt_content_store)
     worker_handler = _build_worker_handler(
         db_client, env_config, container=container, identity=identity, ops=ops, delivery=delivery,
         notifications=notifications, jobs=jobs, companions=companions, agents=agents, integrations=integrations,
         memory=memory, video_registry=video_registry, languages=languages, slack_adapter=slack_adapter,
-        external_tasks=external_tasks, owner_inbox=owner_inbox, project_fold=_project_fold_task(container, projects, agents, project_basis, coaching_reads.reader, coaching_engine),
-        project_store=projects.store, project_keepalive=build_project_keepalive(projects=projects, factory=agents.factory), geoip_download=geoip.download, coaching=coaching_engine, plan_checker=build_plan_checker(agents.factory, container.skill_file_resolver, container.prompt_content_store))
+        external_tasks=external_tasks, owner_inbox=owner_inbox, project_fold=_project_fold_task(container, projects, agents, project_basis, coaching_reads.reader, coaching_engine, talk_reader),
+        project_store=projects.store, project_keepalive=build_project_keepalive(projects=projects, factory=agents.factory), geoip_download=geoip.download, coaching=coaching_engine, plan_checker=build_plan_checker(agents.factory, container.skill_file_resolver, container.prompt_content_store), talk_reader=talk_reader)
     telegram_adapter = _build_telegram(db_client, env_config, chat=chat, container=container, identity=identity,
                                        ops=ops, languages=languages, notifications=notifications,
                                        worker_handler=worker_handler)
@@ -548,7 +550,7 @@ def _build_worker_handler(db_client: Any, env_config: EnvironmentConfig, *, cont
                           owner_inbox: Optional[OwnerInbox] = None,
                           geoip_download: Optional[Callable[[], Awaitable[bytes]]] = None,
                           coaching: Optional[CoachingEngine] = None,
-                          plan_checker: Optional[PlanChecker] = None) -> WorkerHandler:
+                          plan_checker: Optional[PlanChecker] = None, talk_reader: Optional[AskModel] = None) -> WorkerHandler:
     """`/worker`: Cloud Tasks is at-least-once, so claims keyed by task name stop a redelivered task from running twice
     (a claim whose attempt died is taken over by the retry; the 1 h TTL is garbage collection and the done-window, not
     the liveness rule). Built after the Slack adapter, whose queued-event entry it takes."""
@@ -598,13 +600,13 @@ def _build_worker_handler(db_client: Any, env_config: EnvironmentConfig, *, cont
                 db_client=db_client, collection_name=env_config.worker_task_dedup_collection,
                 ttl_seconds=DRAFT_EVENT_MARK_TTL_S),
             project_keepalive=project_keepalive, owner_inbox=owner_inbox, geoip_download=geoip_download,
-            coaching=coaching, plan_checker=plan_checker),
+            coaching=coaching, plan_checker=plan_checker, talk_reader=talk_reader),
     )
 
 
 def _project_fold_task(container: ServiceContainer, projects: Projects, agents: Agents, basis: ProjectBasis,
-                       reader: ProgrammeReader, engine: Optional[CoachingEngine] = None) -> Optional[ProjectFold]:
-    """The `project_fold` runner's parts, with hook 8 over the graph's programme reader and hook 9 over the engine's write; None without a workspace (the task then answers 501)."""
+                       reader: ProgrammeReader, engine: Optional[CoachingEngine] = None, talk_reader: Optional[AskModel] = None) -> Optional[ProjectFold]:
+    """The `project_fold` runner's parts, with hook 8 over the graph's programme reader and hook 9 over the engine's write; hook 10 keeps a talk only when `talk_reader` is there to read it; None without a workspace (the task then answers 501)."""
     if container.workspace_service is None or container.workspace_store is None:
         return None
     writing = {"folds": engine.folds} if engine is not None and engine.folds else {}      # none: hook 8 alone, as before
@@ -614,6 +616,7 @@ def _project_fold_task(container: ServiceContainer, projects: Projects, agents: 
                               records=coaching_fold_records(basis.coaching_registry, basis.coaching_store, reader, **writing),
                               writes=coaching_fold_writes(basis.coaching_registry, basis.coaching_store, reader, engine.write, engine.folds, engine.fold_ends) if engine is not None else no_fold_writes,
                               writes_at_fold=frozenset(writing.get("folds", ())),
+                              talk_leaves=engine.talk_reads.talk_leaves if engine is not None and engine.talk_reads is not None and talk_reader is not None else no_talk_leaves,
                               handoff_anew=frozenset(d.package for d in basis.coaching_registry.descriptors()))
 
 
