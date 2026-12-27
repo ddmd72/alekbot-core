@@ -514,7 +514,7 @@ whether it was superseded.
    when a later owner turn started or an owner turn is in progress, exactly as `MemoryInboxFinalTask` returns
    `not_due`. Activity is the start of an owner turn; member turns and background turns are not activity.
 2. *Ceiling.* At turn end, if the prompt size of the turn's last LLM call exceeds `PROJECT_FOLD_CEILING_TOKENS`
-   (default 150,000 — below the price steps some providers apply to long prompts), the task is enqueued with no delay
+   (default 250,000; delta 2026-12-27 below), the task is enqueued with no delay
    and trigger `ceiling`. It never checks supersession: under dense work a newer turn always exists, and the fold must
    run anyway. Its own dedup key keeps it from merging with that turn's idle task.
 3. *Command.* `$new` in a project channel folds now (trigger `new`): `_new_topic_takes_effect` returns false for a
@@ -527,6 +527,11 @@ made the two-hour cache keep-alive (§5.4 delta) nearly useless: it ended every 
 mattered and after OpenAI's second. At 2 h 05 min the fold comes after the chain's last ping, every pause up to two
 hours stays in one generation with a warm prefix, and the fold itself reads the prefix the last ping refreshed. The
 cost is that a session grows longer between idle folds; the ceiling fold (below) still bounds its size.
+
+**Delta (2026-12-27, the ceiling).** The ceiling was 150,000 tokens, set below every provider's price step. By the list prices a cached read of 150,000
+tokens on Claude Opus is about $0.03, far less than a fold, and the turn after a fold writes a new prefix. Owner decision
+2026-12-27: 250,000, still below the step at 272,000 where OpenAI doubles its input price. Grok doubles its prices from
+200,000, so a long Grok project pays that before the ceiling is reached; `PROJECT_FOLD_CEILING_TOKENS` lowers it.
 
 **Delta (2026-12-03, the fold at the cache's end).** 2 h 05 min was a second number beside the chain's two hours, and
 the two drifted: Claude's second ping (1 h 50) kept the cache to 2 h 50 for a fold already run at 2 h 05, and OpenAI's

@@ -74,5 +74,6 @@ rest stays in the file.
 **Lelik** is the voice partner they call, the one place where their speech is heard and counts. A call with him is the
 second half of every lesson and its homework. Bound to this project (`bind_tutor`, when they agree), he plays from the
 sheet you write for it. A call counts only when they send it here, and the summary says how the last one stands. If he is
-not bound, offer it early: without him no lesson is ever finished. Closing the project unbinds him: offer it again when
-reopened.
+bound to no course of theirs, offer it early: without him no lesson is ever finished. With several courses open they pick
+the course on the call screen, and the call goes to the one picked: one course takes no calls from another. Closing the
+project unbinds him: offer it again when reopened.
