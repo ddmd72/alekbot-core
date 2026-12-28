@@ -187,13 +187,15 @@ class CallReadTask:
                 and bool(answers_of(found.text)))
 
     async def _marks(self, call: _Call, found: _Found) -> Tuple[Mark, ...]:
-        assert self._reads.ask is not None
+        if self._reads.ask is None:             # `_read_at_all` asked before
+            raise RuntimeError("no model to read a call with")
         language = await self._reads.language(call.user_id, call.slug)
         return await self._reads.ask(found.profile.account_id or "", found.project, numbered_talk(found.text), language,
                                      len(answers_of(found.text)), call.attempt == 1)
 
     async def _written(self, call: _Call, found: _Found, marks: Tuple[Mark, ...]) -> None:
-        assert self._record is not None
+        if self._record is None:
+            raise RuntimeError("nothing to keep a call's marks in")
         written = await self._record.not_followed(call.user_id, call.slug, found.profile.config.timezone, call.path, found.text,
                                                   found.day, marks)
         logger.info("[CallRead] %s: read on try %d: answers=%d not_followed=%d cannot_tell=%d written=%d", call.who, call.attempt,
