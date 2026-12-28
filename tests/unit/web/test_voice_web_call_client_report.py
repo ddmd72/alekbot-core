@@ -164,3 +164,34 @@ async def test_the_negotiated_crypto_keys_pass_through_capped_like_any_string(ca
     assert _report_lines(caplog) == [
         f"web call {call_id}: client live_3s dtls_cipher={(data['dtls_cipher'] + 'x' * 30)[:40]} pc_state=connected "
         f"srtp_cipher=AEAD_AES_128_GCM tls_version=FEFD ua=Quart"]
+
+
+@pytest.mark.asyncio
+async def test_an_app_report_of_the_position_at_start_logs_its_outcome_and_never_a_position(caplog):
+    client, call_id = await _started()
+    caplog.set_level(logging.INFO)
+    data = {"geo_outcome": "denied", "geo_attempt": 1, "app_active": False, "latitude": 40.2, "longitude": -8.4}
+    resp = await client.post(f"/api/voice/web-call/{call_id}/client-report", headers=AUTH,
+                             json={"stage": "geo_start", "data": data})
+    assert resp.status_code == 200
+    assert _report_lines(caplog) == [
+        f"web call {call_id}: client geo_start app_active=False geo_attempt=1 geo_outcome=denied ua=Quart"]
+
+
+@pytest.mark.asyncio
+async def test_the_position_keys_belong_to_their_own_stage_only(caplog):
+    client, call_id = await _started()
+    caplog.set_level(logging.INFO)
+    resp = await client.post(f"/api/voice/web-call/{call_id}/client-report", headers=AUTH,
+                             json={"stage": "live_3s", "data": {"geo_outcome": "denied", "rx_packets": 7}})
+    assert resp.status_code == 200
+    assert "geo_outcome" not in _report_lines(caplog)[0]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stage", [["geo_start"], {"a": 1}, None])
+async def test_a_stage_that_is_no_word_is_400(stage):
+    client, call_id = await _started()
+    resp = await client.post(f"/api/voice/web-call/{call_id}/client-report", headers=AUTH,
+                             json={"stage": stage, "data": {}})
+    assert resp.status_code == 400
