@@ -119,7 +119,7 @@ except for their import paths, but for the first group (P16a):
   intake (`TRIAL_LINE`), and with the switch at `lessons` the lessons too (next point), sends each call the same talk (`talk_shown.py`: a message and its answer share the turn's number, what was not
   typed or is not of the sitting says so, the day's words out of the archive are not shown) and takes the labels from every call's answer. From the
   fold to the labels: `test_assessment_read_whole_path.py`.
-- **Lessons read too** (`COACHING_TALK_READ=lessons`, which the deploy sets). Every lesson somebody held is then read after its fold, not one that
+- **Lessons read too** (`COACHING_TALK_READ=lessons`, the default on Cloud Run). Every lesson somebody held is then read after its fold, not one that
   code alone opened to keep a phrase. Its list is shorter (`talk_list.py`): the half-level writing is placed at and the next, what
   is held below them as `unknown`, `shaky` or `in_part` or has a check that is due, and what has an answer on record in these turns, whatever its level. What was
   missed gets a `next_check` four days after the lesson (`brick_label.CHECK_AFTER`), or the day after a reading that came later; the sitting the words are
