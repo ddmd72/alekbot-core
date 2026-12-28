@@ -173,7 +173,7 @@ async def test_a_repeated_delivery_asks_nothing_and_a_repeated_reading_writes_no
     await calls.read()
     asked = len(calls.model.texts)
     assert await calls.read(retry=1) == "not_read" and len(calls.model.texts) == asked
-    assert calls.queued()[-1] == (CALL_READ_TASK, None, READ_WAITS_S[0])
+    assert calls.queued()[-1] == (CALL_READ_TASK, [], READ_WAITS_S[0])
     assert await calls.read(attempt=2) == "read"
     assert calls.course.quotes() == VERDICTS and await calls.course.labels() == LABELS
 
