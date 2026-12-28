@@ -71,6 +71,7 @@ from ....domain.coaching_types.learning.lesson_ops import (
     LINE_RAN_PARAM,
     PLAN_PARAM,
     SHEET_PARAM,
+    STEPS_PARAM,
     WHY_PARAM,
 )
 from ....domain.coaching_types.learning.lesson_rule import CUT_SHORT, YES
@@ -147,6 +148,7 @@ def _with_lesson(props: Dict[str, Any], kinds: Sequence[EvidenceKind]) -> Dict[s
         EVIDENCE_PARAM: _evidence_schema(kinds),
         PLAN_PARAM: {**plan, "description": LESSON_PARAMS[PLAN_PARAM] + plan["description"]},
         SHEET_PARAM: {**sheet, "description": LESSON_PARAMS[SHEET_PARAM] + sheet["description"]},
+        STEPS_PARAM: _string(LESSON_PARAMS[STEPS_PARAM]),
         LINE_RAN_PARAM: _string(LESSON_PARAMS[LINE_RAN_PARAM], (YES, CUT_SHORT)),
         STOPPED_FIELD: _string(LESSON_PARAMS[STOPPED_FIELD], STOPPED),
         **{name: _string(LESSON_PARAMS[name])

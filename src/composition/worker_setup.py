@@ -10,8 +10,9 @@ the three external task types answer 501; `workspace` None: a delivered result g
 None (no task queue) or `account_repo` None: the three memory inbox task types answer 501. `owner_inbox` None (no task
 queue): the three owner inbox task types answer 501. `project_fold` None (no workspace): the fold answers 501.
 `project_store` or `draft_event_marks` None: the turn after a project draft's save answers 501. `project_keepalive` None
-(no task queue): the cache ping answers 501. `project_store` or `workspace_store` None: the tutor call review answers
-501. `geoip_download` (the
+(no task queue): the cache ping answers 501. `project_store` or `workspace_store` None: the tutor call review and
+the reading of a course's call before it answer 501. `call_reader`
+(`coaching_checker_setup.build_call_reader`) None: that reading only queues the review. `geoip_download` (the
 MaxMind download, `geoip_setup`) or `media_storage` None: `geoip_refresh` answers 501. `coaching` None: the coaching day tick
 and the day task answer 501 and every reminder fire runs (the default gate); with it (`coaching_engine_setup`, dark while
 no coaching type is registered), the reminders gate, and with `task_dispatch` and `project_store` too, the day tick
@@ -70,6 +71,7 @@ from ..services.coaching.plan_check_task import PlanChecker, PlanCheckTask
 from ..services.coaching.kept_text_task import KeptTextTask
 from ..services.coaching.plan_run_task import PlanRunTask
 from ..services.coaching.talk_read_task import AskModel, TalkReadTask
+from ..services.coaching_types.learning.call_read_task import AskMarks, CallReadTask
 from ..services.coaching_types.learning.tutor_call_review_task import TutorCallReviewTask
 from ..services.user_notification_service import UserNotificationService
 from ..services.video_generation_delivery import deliver_video
@@ -82,7 +84,7 @@ from .owner_inbox_setup import OwnerInbox
 from .project_fold_setup import ProjectFold
 from .project_keepalive_setup import ProjectKeepalive
 from .talk_read_setup import build_talk_reads
-from .tutor_call_setup import review_again, tutor_call_record, tutor_review_cutoff
+from .tutor_call_setup import build_course_calls
 
 
 def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRepository,
@@ -99,10 +101,9 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
                        external_tasks: Optional[ExternalTaskService] = None, workspace: Optional[WorkspaceService] = None,
                        memory_inbox: Optional[MemoryInbox] = None, effective_config: Optional[EffectiveFor] = None,
                        project_fold: Optional[ProjectFold] = None, project_store: Optional[ProjectStorePort] = None,
-                       draft_event_marks: Optional[DedupStore] = None,
-                       project_keepalive: Optional[ProjectKeepalive] = None, workspace_store: Optional[WorkspaceStorePort] = None,
-                       owner_inbox: Optional[OwnerInbox] = None, plan_checker: Optional[PlanChecker] = None,
-                       geoip_download: Optional[Callable[[], Awaitable[bytes]]] = None, coaching: Optional[CoachingEngine] = None, talk_reader: Optional[AskModel] = None) -> Mapping[str, WorkerTask]:
+                       draft_event_marks: Optional[DedupStore] = None, project_keepalive: Optional[ProjectKeepalive] = None,
+                       workspace_store: Optional[WorkspaceStorePort] = None, owner_inbox: Optional[OwnerInbox] = None, plan_checker: Optional[PlanChecker] = None,
+                       geoip_download: Optional[Callable[[], Awaitable[bytes]]] = None, coaching: Optional[CoachingEngine] = None, talk_reader: Optional[AskModel] = None, call_reader: Optional[AskMarks] = None) -> Mapping[str, WorkerTask]:
     """Task type -> runner for every task served outside `WorkerHandler` (what a None dependency means: module docstring)."""
     tasks: Dict[str, WorkerTask] = {}
     empty_answer_reporter = BackgroundEmptyAnswerReporter(alert_sink=alert_sink)
@@ -230,8 +231,9 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
             scheduler=project_keepalive.scheduler, run_ping=project_keepalive.run_ping)
     if project_store is None or workspace_store is None:
         tasks["tutor_call_review"] = DisabledTask("tutor_call_review: projects or workspace not configured", 501, {"error": "projects not configured"})
+        tasks["coaching_call_read"] = DisabledTask("coaching_call_read: projects or workspace not configured", 501, {"error": "projects not configured"})
     else:
-        tasks["tutor_call_review"] = TutorCallReviewTask(
-            users=user_repo, projects=project_store, workspace=workspace_store, notification_service=notification_service,
-            ensure_agents=ensure_agents, course_cutoff=tutor_review_cutoff(coaching), call_record=tutor_call_record(coaching), again=review_again(task_dispatch))
+        calls = build_course_calls(coaching, task_dispatch, call_reader)
+        tasks["coaching_call_read"] = CallReadTask(users=user_repo, projects=project_store, workspace=workspace_store, reads=calls.reads, queue_review=calls.queue_review, queue_read=calls.queue_read, course_cutoff=calls.cutoff, call_record=calls.record)
+        tasks["tutor_call_review"] = TutorCallReviewTask(users=user_repo, projects=project_store, workspace=workspace_store, notification_service=notification_service, ensure_agents=ensure_agents, course_cutoff=calls.cutoff, call_record=calls.record, again=calls.again)
     return tasks

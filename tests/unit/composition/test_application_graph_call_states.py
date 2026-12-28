@@ -4,10 +4,13 @@ of the lesson its first half was of. The scenes that go by the book: `test_appli
 is a marker."""
 import pytest
 
+from src.domain.cloud_task_delivery import CloudTaskDelivery
+from src.services.coaching_types.learning.call_read_task import CALL_READ_TASK
+from src.services.coaching_types.learning.tutor_call_review_task import MAX_TRY_DELIVERIES
 from tests.unit.composition.test_application_graph_learning_calls import REVIEW, _block, _planned, _rung
 from tests.unit.composition.test_application_graph_learning_course import (  # noqa: F401  (open_chats is a fixture)
     _reply, _said, open_chats)
-from tests.unit.composition.test_application_graph_learning_runs import _bodies
+from tests.unit.composition.test_application_graph_learning_runs import _bodies, _reviews
 from tests.unit.composition.test_application_graph_lesson_and_its_call import (  # noqa: F401  (two are fixtures)
     HEARD, LINES, PLAN, SCENE, SECOND, _ended, _ends, _files_go_nowhere, _lesson, _opens, _reviewed, _sheet, _went,
     the_day_before)
@@ -44,7 +47,7 @@ async def test_a_call_that_was_read_and_did_not_show_it_is_never_said_not_to_hav
 async def test_a_review_that_never_said_how_the_call_went_is_told_as_that(open_chats):  # noqa: F811
     chats = await open_chats()
     await _sent(chats)
-    [body] = _bodies(REVIEW)
+    [body] = await _reviews(chats)
     chats.script.append(_reply("I read it."))
     await chats.work(body)
     note = await _note(chats)
@@ -52,17 +55,25 @@ async def test_a_review_that_never_said_how_the_call_went_is_told_as_that(open_c
     assert "sent and read, but the lesson was not judged by it" in note and NOT_RUNG not in note
 
 
-async def test_a_sent_call_whose_review_was_never_queued_is_not_said_to_be_being_read(open_chats, monkeypatch):  # noqa: F811
+@pytest.mark.parametrize("refused", [(REVIEW, CALL_READ_TASK), (REVIEW,)])         # at the send, and after the call was read
+async def test_a_sent_call_whose_review_was_never_queued_is_not_said_to_be_being_read(
+        open_chats, monkeypatch, refused):  # noqa: F811
     chats = await open_chats()
     queue = chats.app.tutor_calls._delivery.queue
     enqueue = queue.enqueue_worker_task
 
     async def down(task_type, *args, **kwargs):
-        if task_type == REVIEW:
+        if task_type in refused:
             raise RuntimeError("toy queue down")
         return await enqueue(task_type, *args, **kwargs)
     monkeypatch.setattr(queue, "enqueue_worker_task", down)
     await _sent(chats)
+    reads = _bodies(CALL_READ_TASK)
+    assert len(reads) == (CALL_READ_TASK not in refused)
+    for body in reads:
+        headers = [{"X-CloudTasks-TaskName": "toy", "X-CloudTasks-TaskRetryCount": str(n)} for n in range(MAX_TRY_DELIVERIES + 1)]
+        answers = [await chats.app.worker_handler.handle(dict(body), CloudTaskDelivery.from_headers(h), h) for h in headers]
+        assert [status for _, status in answers] == [503] * MAX_TRY_DELIVERIES + [200]
     note = await _note(chats)
     assert _bodies(REVIEW) == [] and "when they send it once more, new tries begin" in note
     assert "being read now" not in note and NOT_RUNG not in note
@@ -78,7 +89,7 @@ async def test_a_call_gone_on_with_after_its_first_half_was_sent_is_of_the_same_
     given, again = await _rung(chats)
     assert any(SCENE in line for line in _block(given)) and again["tutor_opening"]["sheet"] == opening["tutor_opening"]["sheet"]
     await _ended(chats, again, "t2", HEARD, ago=5, send=True)
-    halves = _bodies(REVIEW)
+    halves = await _reviews(chats)
     assert len(halves) == 2
     for body, ran, quote, stands in zip(halves, ("cut_short", "yes"), ("Marker before the break", HEARD), ("owed", "in")):
         chats.script.extend([_lesson("close", line_ran=ran, evidence=[
@@ -106,7 +117,7 @@ async def test_a_call_not_made_is_played_once_the_later_lessons_is_in(open_chats
     given, opening = await _rung(chats)
     assert any(SCENE in line for line in _block(given)) and "sheet" in opening["tutor_opening"]
     await _ended(chats, opening, "t2", "Marker of the debt", ago=30, send=True)
-    [_, body] = _bodies(REVIEW)
+    [_, body] = await _reviews(chats)
     chats.script.extend([_lesson("close", line_ran="yes", evidence=[
         {"kind": "verdict", "quote": "Marker of the debt", "fields": {"item": "G01", "skill": "speaking", "verdict": "right"}}]),
         _reply("I read it.")])

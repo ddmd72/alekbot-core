@@ -15,7 +15,7 @@ the kernel sets among its strands:
 | `learning:forms` | the same, and an ordinary day's message | the checks of forms |
 | `learning:homework` | the chat, and an ordinary day's message | of the lessons without a call of their own, what came of the homework set last, or that nothing is recorded of it yet; with a lesson open the second alone |
 | `learning:on_hold` | the chat | the phrases on hold, for whoever writes a call's sheet |
-| `learning:call_sheet` | the chat | what the open lesson's call is for and looks for; else the sheet that waits, with what its lesson left open; the whole sheet on `client/now.md` and in the fold |
+| `learning:call_sheet` | the chat | what the open lesson's call is for and looks for; else the sheet that waits, with what its lesson left open; the whole sheet on `client/now.md` and in the fold. In a meeting of the intake, which has no sheet, whether the task of its call is written (`call_steps.py`) |
 | `learning:lesson_forms` | the chat, a lesson open | a check due on one of the line's forms, or on what its plan works on; the corner not seen of one held in part |
 | `learning:lesson` | the same | the words of today |
 | `learning:tasks` | the same | what the can-dos and check tasks of the plan's open parts ask for, in the pack's words |
@@ -53,7 +53,9 @@ from ...coaching.api import DayRow, Facts, RunKind, SittingLine, StateView, Summ
 from . import ask_once as questions
 from . import call_unread, strands
 from .answers_since import AnswersSince
+from .assessment import assessment_going_on
 from .call_found import CALL_FOUND
+from .call_steps import STEPS_FIELD, of_intake
 from .call_unread import UNREAD_CALL
 from .lesson_rule import CourseThings
 from .lesson_size import lesson_size
@@ -170,8 +172,24 @@ def _marks_section(things: CourseThings) -> SummarySection:
                           whole=_Marks(things, MARKS_ALONE, MARKS_ALONE))
 
 
+def _steps_state(facts: Facts) -> str:
+    """Of the open meeting of an intake, whether the task of its call is on its record; whoever is in the talk wrote it."""
+    held = facts.standing.open_sitting if facts.standing is not None else None
+    if held is None or not of_intake(held.line, "intake" if assessment_going_on(facts) else ""):
+        return ""
+    return f"TASK OF THIS MEETING'S CALL ({STEPS_FIELD}): {'written' if held.record.get(STEPS_FIELD) else 'not written yet'}"
+
+
+def _call_sheet(facts: Facts) -> str:
+    return _steps_state(facts) or strands.call_sheet(facts)
+
+
+def _whole_call_sheet(facts: Facts) -> str:
+    return _steps_state(facts) or strands.whole_call_sheet(facts)
+
+
 SHEET_SECTION: Final[SummarySection] = SummarySection(
-    "learning:call_sheet", SHEET_BUDGET, _In(strands.call_sheet, (_CHAT,)), inside=True, whole=_In(strands.whole_call_sheet, (_CHAT,)))
+    "learning:call_sheet", SHEET_BUDGET, _In(_call_sheet, (_CHAT,)), inside=True, whole=_In(_whole_call_sheet, (_CHAT,)))
 
 
 def _beside_line(facts: Facts, line: SittingLine) -> str:

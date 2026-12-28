@@ -76,6 +76,15 @@ def _bodies(task_type: str) -> List[Dict[str, Any]]:
     return [b for c in FakeCloudTasksClient.instances for b in c.created_bodies() if b["task_type"] == task_type]
 
 
+async def _reviews(chats: _Chats) -> List[Dict[str, Any]]:
+    """The reviews queued of the sent calls: each call is read whole first, and that reading queues its review."""
+    reviewed = {body["path"] for body in _bodies("tutor_call_review")}
+    for body in _bodies("coaching_call_read"):
+        if body["path"] not in reviewed:
+            assert await chats.work(body) == {"status": "read"}
+    return _bodies("tutor_call_review")
+
+
 async def _weeks_behind_it(chats: _Chats, today: date) -> None:
     """The course as after a week of lessons and answers, written into its store: seven kinds of fact stand today."""
     def on(day: int) -> date:
@@ -192,6 +201,7 @@ async def test_a_call_of_the_intake_measures_and_a_review_that_fails_three_times
     block = given[given.index(f"{TUTOR_BLOCK_NAME} {{"):]
     assert COURSE_MEASURE_FRAMING in given and f'task: "{HEARD_ALONE}' in block and 'measure: "intake"' in block
 
+    await _reviews(chats)
     script, chats.script = chats.script, _Down()
     answers = [await chats.work(_bodies("tutor_call_review")[-1]) for _ in range(MAX_REVIEW_TRIES)]
     assert [answer["status"] for answer in answers] == ["again_later", "again_later", "unread"]
@@ -211,11 +221,11 @@ async def test_the_report_of_a_call_brings_its_one_hint_and_the_scale_of_what_it
         open_chats, monkeypatch, begun):  # noqa: F811
     chats = await open_chats()
     await _sent_call(chats, monkeypatch)
+    [review] = await _reviews(chats)
     begun.clear()
     chats.requests.clear()
     chats.script.extend([tools(("learner_record", {"op": "lesson", "action": "record", "evidence": [
         {"kind": "sample", "quote": SAID[0], "fields": {"skill": "speaking", "help": "alone"}}]})), _reply("I read it.")])
-    [review] = _bodies("tutor_call_review")
     assert await chats.work(review) == {"status": "reviewed"}
     [(started, trace)], request = begun, chats.requests[0]
     assert started["events"] == (PlaybookEvent.CALL_REPORT,)

@@ -27,7 +27,7 @@ Public interface:
     alert_frame(path) -> str
     event_header(path) -> str
     CallKind                                       what a call of a course opened with
-    course_event_header(path, measured, again, kind, words_due) -> str     the header of a call of a course
+    course_event_header(path, measured, again, kind, words_due, marks) -> str     the header of a call of a course
 """
 from __future__ import annotations
 
@@ -169,18 +169,24 @@ _CLOSED = (
     "missing, else the same sheet waits. Always send it: until then the course goes on waiting for this call. The answer to it says how the "
     "lesson stands now, and yours tells the learner so: that it counts, or what it still lacks, in words and not by ids, and that "
     "the next lesson brings it. They rang so that it would count, and a call that is in is not yet a lesson that does. ")
+_FOLLOWED = (
+    "Whether they followed Lelik is known only where their words show it, or where a reader's mark of the answer says it below. "
+    "Where a mark says that it cannot be told, or no marks stand below, neither your answer nor a note says that all was "
+    "understood. A form that Lelik had said before in this call is no mistake of the learner's when they say it: it gets no "
+    "error, whoever marked it as one. ")
 _COME_BACK = (
     "In a course that list also holds phrases the learner once said wrongly and was given right: the course brings "
     "them back until they are said right in a call. ")
 
 
 def course_event_header(path: str, measured: str = "", again: str = "", *, kind: CallKind = CallKind.TALK,
-                        words_due: bool = False) -> str:
+                        words_due: bool = False, marks: str = "") -> str:
     """The header of a call of a course (COACHING_PLATFORM_RFC §5.6.2): the same account of the file, that its lines are
     material, and what of the call goes where in the course's record. `measured`: how a call that was a measure is judged
     (`call_measure.review_of_measure`); `again`: what else this one call's review is to know, a pace changed in it
     (`call_pace.PACE_IN_REVIEW`) and what an earlier reading that failed left (`call_evidence.read_again`); `kind`: what the
-    call opened with; `words_due`: whether the file names words Lelik was given, as older ones do (`names_words_due`)."""
+    call opened with; `words_due`: whether the file names words Lelik was given, as older ones do (`names_words_due`);
+    `marks`: what a reader of the whole call marked of each answer (`call_marks.marks_in_review`)."""
     return (
         f"{_STARTED}"
         f"posted in this channel as a file and kept as workspace:{path}, where a later turn can open it. The block "
@@ -195,4 +201,4 @@ def course_event_header(path: str, measured: str = "", again: str = "", *, kind:
         "repeats the form asked for once Lelik has said or mended it is not recall: it gets no verdict right and no sample, and "
         "an attempt that rests on it is with_help. The result of a word is recorded for the call also when the word was "
         "answered in the chat that day; code keeps what the call adds. "
-        f"{_CLOSED if kind is CallKind.SHEET else ''}{measured}{again}{_WORK}")
+        f"{_CLOSED if kind is CallKind.SHEET else ''}{measured}{again}{_FOLLOWED}{marks}{_WORK}")

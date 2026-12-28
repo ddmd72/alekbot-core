@@ -13,6 +13,7 @@ the kernel's, `line_rule.py` and `sittings.py`, over what `lesson_rule.py` decla
 | `record` | kept, for the lesson opened or reported later that day: says to open or report it | counts for it; names what is neither on its line nor in its plan; a plan sent changes the lesson's | judged again with it | kept, on no lesson |
 | `record`, with `homework` | refused: names the last lesson | on its record at once; a close that names homework too writes the same field, and one that says none leaves what is there | on the record of the day's last lesson | as the state of the lesson |
 | any but `open`, with `call_sheet` | not kept | takes the place of the sheet the lesson had | added to the day's last lesson | as the state of the lesson |
+| any, with `call_steps` | not kept; left out when no intake is going on | takes the place of the text the meeting of the intake had; of a lesson: left out | added to the day's last meeting; sent for a meeting of another day while the open one has its own, it takes the place of that | as the state of the lesson |
 | any, with `asked_once` | the question is marked on the last lesson's record; refused when there is none | on its record, before a close | on the record of the day's last lesson | as the state of the lesson |
 | `close` | refused: names `report`, and the last lesson | closed by the tutor | judged again with what is given | as the state of the lesson |
 | `report`, today | written whole, closed | closed by the tutor | judged again with what is given | written whole |
@@ -44,7 +45,8 @@ while the close itself is refused or fails, both are said.
   repeated in an answer; a close names what is lacking, since that is why the line stays.
 - **The end is one call.** The close of a lesson of today, or the report that writes one whole, says why the line stopped
   and brings the last answers; of a lesson that owes its call (`lesson_rule.py`) it brings the task as the goodbye gives it
-  (`homework`) and the call's sheet written anew, from what was really met. The first in a run that leaves one of these out is
+  (`homework`) and the call's sheet written anew, from what was really met; of a meeting of the intake what Lelik is to ask in its
+  call (`call_steps`), unless it has one or its `homework` says that they want none. The first in a run that leaves one of these out is
   refused once with all that it lacks and why; the next is taken as it comes, so no lesson hangs open. A one-time question
   that still waits (`ask_once.py`) is none of these: the state carries it into the next lesson, and `asked_once` with the
   close marks it. That it was asked is kept on the desk, so a turn run again is asked anew. The phrase sheet
@@ -54,6 +56,8 @@ while the close itself is refused or fails, both are said.
   lesson closes all the same. The end's is written after the close, as an addition to the lesson: by that the fold knows
   that it is no longer the one the lesson was planned with (`fold_end.py`). A lesson that owes no call, the trial or one
   from before calls were owed, takes none.
+- **The task of an intake's call** (`call_steps.py`) goes the same way: refused by itself when it is too long, taken by a
+  meeting of an intake that is going on, written after the close.
 - A `homework_done` is about the last lesson whose homework has no answer yet (`homework_kept.answered_of`); a lesson with a
   call is answered by the call alone.
 - One lesson is open at a time, and none is opened a second time by the same turn run again on another provider.
@@ -84,6 +88,7 @@ from ....domain.coaching.api import (NEXT_LINE_FIELD, RAN_FIELD, STOPPED_FIELD, 
 from ....domain.coaching_types.learning import lesson_texts as texts
 from ....domain.coaching_types.learning.ask_once import marked, named, waiting
 from ....domain.coaching_types.learning.boxes import LESSON, LESSON_BOX
+from ....domain.coaching_types.learning.call_steps import STEPS_FIELD, STEPS_MAX, of_intake, stands_open
 from ....domain.coaching_types.learning.homework_kept import answered_of, answers, homework_is_in
 from ....domain.coaching_types.learning.lesson_ops import (CLOSE, HOMEWORK_PARAM, OPEN, RECORD, LessonCall, homework_set,
                                                            lesson_evidence, names_none, parse_lesson)
@@ -147,6 +152,7 @@ class LessonDesk:
         self._named_beside = named_beside
         self._came_back: Optional[Mapping[str, Any]] = None     # what the close said that was asked for more
         self._came_sheet: Sent = None           # and the call's sheet it brought
+        self._came_steps = ""                   # and the task of an intake's call
         self._homework_answered: Set[str] = set()               # the lessons whose homework this run recorded an answer to
         self._run = programme.run
         self._write = programme.write
@@ -183,13 +189,14 @@ class LessonDesk:
             if call.action == OPEN:
                 text = await self._open(call, standing, written)
             elif call.action == RECORD:
-                if (evidence is None and call.plan is None and call.sheet is None and HOMEWORK_PARAM not in call.fields
-                        and not call.asked):
+                if (evidence is None and call.plan is None and call.sheet is None and not call.steps
+                        and HOMEWORK_PARAM not in call.fields and not call.asked):
                     raise _Refused(texts.REASON_NO_EVIDENCE)
                 planned, refused = await self._planned(call, standing)
-                sheet, unkept = await self._sheet_put(call.sheet, standing.open_now or self._of(
-                    standing, standing.today, call.line))
-                planned, refused = planned + sheet, refused or unkept
+                of_today = standing.open_now or self._of(standing, standing.today, call.line)
+                sheet, unkept = await self._sheet_put(call.sheet, of_today)
+                steps, left_out = await self._steps_put(call.steps, of_today, standing)
+                planned, refused = planned + sheet + steps, refused or unkept or left_out
                 if HOMEWORK_PARAM in call.fields:
                     planned += await self._homework(call, standing)
                 if evidence is None or evidence.failed and not kept:
@@ -269,7 +276,8 @@ class LessonDesk:
             raise _Refused(texts.reason_opens_with(call.plan, sheet or ""))
         record = await self._new(standing, line, plan=call.plan, sheet=sheet if isinstance(sheet, Sheet) else None, known=known)
         return await self._opened(record, False, written, standing) + (
-            texts.SHEET_NOT_OWED if call.sheet is not None and not of_plan else "")
+            texts.SHEET_NOT_OWED if call.sheet is not None and not of_plan else "") + (
+            await self._steps_put(call.steps, record, standing))[0]
 
     async def _open_already(self, held: SittingRecord, call: LessonCall, written: Written,
                             standing: SittingStanding) -> str:
@@ -286,6 +294,7 @@ class LessonDesk:
             plan += (await self._sheet_put(call.sheet, held))[0]
         elif open_now and owes(LESSON_BOX, held.record) and not held.record.get(SHEET_FIELD):
             plan += texts.NO_SHEET_YET
+        plan += (await self._steps_put(call.steps, held, standing))[0]
         return await self._opened(held, True, written, standing) + plan
 
     async def _vouched(self) -> Tuple[str, ...]:
@@ -316,6 +325,31 @@ class LessonDesk:
         except Exception as e:
             self._failed("given its call's sheet", e)
             return texts.sheet_refused(texts.REASON_SHEET_UNWRITTEN), True
+
+    async def _steps_put(self, sent: str, held: Optional[SittingRecord], standing: SittingStanding) -> Tuple[str, bool]:
+        """The same of the task of an intake's call, sent for the meeting `held`. The one written last is played, so while
+        another meeting is open with a text of its own, this one takes its place there."""
+        if not sent:
+            return "", False
+        if not of_intake(held.line if held is not None else TRIAL_LINE, standing.bound_for):
+            return texts.STEPS_NOT_HERE, True
+        if held is None:
+            return texts.STEPS_NEED_MEETING, True
+        if len(sent) > STEPS_MAX:
+            return texts.steps_refused(texts.reason_steps_long(len(sent))), True
+        now = standing.open_now
+        elsewhere = now is not None and now.envelope.id != held.envelope.id and stands_open(now)
+        kept = (texts.steps_wait(standing.status) if not standing.active else
+                texts.STEPS_ON_OPEN if elsewhere else texts.STEPS_KEPT)
+        try:
+            fields = {STEPS_FIELD: sent}
+            done = (await self._sittings.feed(self._run, LESSON, lambda record: fields)
+                    if elsewhere or held.closed_at is None else
+                    await self._sittings.amend(self._run, LESSON, held.envelope.id, fields, texts.STEPS_WHY))
+            return (texts.steps_refused(done), True) if isinstance(done, str) else (kept, False)
+        except Exception as e:
+            self._failed("given the task of its call", e)
+            return texts.steps_refused(texts.REASON_STEPS_UNWRITTEN), True
 
     async def _planned(self, call: LessonCall, standing: SittingStanding) -> Tuple[str, bool]:
         """What became of the plan sent with a call about today's lesson ("": none was sent), and whether it was refused."""
@@ -411,11 +445,11 @@ class LessonDesk:
         if standing.open_now is not None and call.line in ("", _name(standing.open_now.line)):
             held = standing.open_now
             fields = self._end_fields(call, held.record)
-            sheet = await self._ask_once(fields, call.sheet, held, held.line)
+            sheet, steps = await self._ask_once(fields, call, held, held.line, standing)
             done = self._took(await self._sittings.close(self._run, LESSON, TUTOR, fields))
             self._came_back = None
             return self._closed(done, standing, written) + self._untaken(call, held.record) + (
-                await self._sheet_put(sheet, done.record))[0]
+                await self._sheet_put(sheet, done.record))[0] + (await self._steps_put(steps, done.record, standing))[0]
         held_today = self._of(standing, standing.today, call.line)
         if held_today is not None:
             return await self._add(held_today, call, standing, written)
@@ -425,10 +459,11 @@ class LessonDesk:
         return await self._report(call, standing, written)
 
     async def _add(self, held: SittingRecord, call: LessonCall, standing: SittingStanding, written: Written) -> str:
-        """What a call adds to the closed lesson `held`: it is judged again, unless its call's sheet alone was sent."""
+        """What a call adds to the closed lesson `held`: it is judged again, unless what its call plays was sent alone."""
         fields = self._end_fields(call, held.record)
         said = await self._again(held, fields, call.why or texts.REPORT_WHY, standing, written) if fields or written else ""
-        said += self._untaken(call, held.record) + (await self._sheet_put(call.sheet, held))[0]
+        said += self._untaken(call, held.record) + (await self._sheet_put(call.sheet, held))[0] + (
+            await self._steps_put(call.steps, held, standing))[0]
         return said.lstrip() or texts.NOTHING_TO_ADD
 
     async def _report(self, call: LessonCall, standing: SittingStanding, written: Written) -> str:
@@ -444,12 +479,14 @@ class LessonDesk:
         if moved and not call.line and line != TRIAL_LINE:      # the next line may not be the one that came next then
             raise _Refused(texts.reason_which_line(call.day.isoformat(), standing.lines))
         fields = self._end_fields(call, {})
-        sheet = await self._ask_once(fields, call.sheet, None, line) if call.day == standing.today else call.sheet
+        sheet, steps = (await self._ask_once(fields, call, None, line, standing) if call.day == standing.today
+                        else (call.sheet, call.steps))
         done = self._took(await self._sittings.report(
             self._run, LESSON, TUTOR, call.day, fields, call.why or texts.REPORT_WHY,
             _INTAKE if line == TRIAL_LINE else _CHAT, line, of_line=True))
         self._came_back = None
-        return self._closed(done, standing, written) + (await self._sheet_put(sheet, done.record))[0]
+        return self._closed(done, standing, written) + (await self._sheet_put(sheet, done.record))[0] + (
+            await self._steps_put(steps, done.record, standing))[0]
 
     # ------------------------------------------------------------------------- the end's duties
 
@@ -466,21 +503,25 @@ class LessonDesk:
     def _untaken(call: LessonCall, record: Mapping[str, Any]) -> str:
         return texts.HOMEWORK_IS_IN if homework_is_in(record) and HOMEWORK_PARAM in call.fields else ""
 
-    async def _ask_once(self, fields: Mapping[str, Any], sheet: Sent, held: Optional[SittingRecord], line: Line) -> Sent:
-        """Refuse a close that leaves something of the end out, the first time in this run; else the call's sheet it brings,
-        that of the close which came back when it has none itself. Kept on the desk and nowhere else: a turn run again, on
-        another provider too, is another writer, who has not been asked. `held`: the lesson open now; None for one reported
-        whole, on `line`."""
+    async def _ask_once(self, fields: Mapping[str, Any], call: LessonCall, held: Optional[SittingRecord], line: Line,
+                        standing: SittingStanding) -> Tuple[Sent, str]:
+        """Refuse a close that leaves something of the end out, the first time in this run; else the call's sheet it brings and
+        the task of an intake's call, each that of the close which came back when it has none itself. Kept on the desk and
+        nowhere else: a turn run again, on another provider too, is another writer, who has not been asked. `held`: the lesson
+        open now; None for one reported whole, on `line`."""
+        sheet, steps = call.sheet, call.steps
         if self._came_back is not None:
-            return sheet if sheet is not None else self._came_sheet
+            return sheet if sheet is not None else self._came_sheet, steps or self._came_steps
         reason, unanswered = await self._left_out(fields, held)
         record = {**(held.record if held is not None else {}), **fields}
         owed = owes(LESSON_BOX, record) if held is not None else isinstance(line, SittingLine)
         no_task, no_sheet = owed and not homework_set(record), owed and sheet is None
-        if reason or unanswered or no_task or no_sheet:
-            self._came_back, self._came_sheet = fields, sheet
-            raise _Refused(texts.close_owes(reason, unanswered, no_task, no_sheet))
-        return sheet
+        no_calls = bool(record.get(HOMEWORK_PARAM)) and not homework_set(record)        # their word, on record
+        no_steps = of_intake(line, standing.bound_for) and not (steps or record.get(STEPS_FIELD) or no_calls)
+        if reason or unanswered or no_task or no_sheet or no_steps:
+            self._came_back, self._came_sheet, self._came_steps = fields, sheet, steps
+            raise _Refused(texts.close_owes(reason, unanswered, no_task, no_sheet, no_steps))
+        return sheet, steps
 
     async def _left_out(self, fields: Mapping[str, Any],
                         held: Optional[SittingRecord]) -> Tuple[bool, Tuple[str, ...]]:

@@ -55,7 +55,7 @@ from .lesson_ops import HOMEWORK_PARAM, MESSAGE_PARAM, SHEET_PARAM, homework_set
 from .lesson_rule import CUT_SHORT, FOLD, SHEET_FIELD
 from .lesson_sheet import parse_sheet, sheet_schema, sheet_text
 from .practice import LESSON, last_lessons
-from .vocabulary import HOMEWORK_DONE
+from .vocabulary import HOMEWORK_DONE, NOT_FOLLOWED
 
 LESSON_END: Final[str] = "lesson_end"
 END_GAP, HOMEWORK_GAP = "end", "homework"
@@ -122,7 +122,7 @@ def _held(talk: FoldTalk, lesson: SittingRecord) -> bool:
     if lesson.by_code_alone:
         return False
     if lesson.record.get("words") or lesson.record.get("phrases") or any(
-            e.envelope.on == lesson.performed_on and e.evidence_kind != HOMEWORK_DONE for e in talk.evidence):
+            e.envelope.on == lesson.performed_on and e.evidence_kind not in (HOMEWORK_DONE, NOT_FOLLOWED) for e in talk.evidence):
         return True
     return any(t.words.strip() and t.at > lesson.opened_at and (lesson.closed_at is None or t.at < lesson.closed_at)
                for t in talk.turns)

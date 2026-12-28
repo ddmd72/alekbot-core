@@ -1,5 +1,5 @@
 """Model texts of `learner_record`'s op `lesson` and of what a lesson does to the tool's other answers
-(COACHING_PLATFORM_RFC §5.6.2). Pure: stdlib only. Each explains first, then says what to send; none carries an example.
+(COACHING_PLATFORM_RFC §5.6.2). Pure: stdlib and domain. Each explains first, then says what to send; none carries an example.
 They are part of the tool only for a project whose type is a registered coaching type: the declaration of every other
 project stays as `learner_record_texts` has it. What the review of a sent call is answered with is `call_desk_texts.py`'s.
 
@@ -11,12 +11,14 @@ Public interface:
     SPOKEN_LESSON_NOTE                                      the note of a course's spoken turn, after `SPOKEN_TURN_FACTS`
     close_owes(...), sheet_owes(...)                        the end's duties
     SHEET_KEPT, SHEET_NOT_OWED, sheet_refused(...), ...     what became of the sheet of the lesson's call
+    STEPS_KEPT, STEPS_NOT_HERE, steps_refused(...), ...     what became of the task of an intake's call
     REASON_*, EVIDENCE_WHY, REPORT_WHY, WORDS_WHY, the answers' builders
 """
 import json
 from typing import Any, Dict, Final, Mapping, Optional, Sequence
 
 from ...coaching.api import MAX_EVIDENCE_NOTE
+from .call_steps import STEPS_MAX
 from .call_task_texts import CALL_TASK_SAYS
 
 LESSON_DESCRIPTION: Final[str] = (
@@ -56,7 +58,15 @@ LESSON_PARAMS: Final[Dict[str, str]] = {
     ),
     "call_sheet": (
         "lesson with open, and written anew with close; with a record it takes the place of the one before, or comes to a "
-        "lesson that has none yet. A meeting of the intake takes none: Lelik has the task of its call already. "
+        "lesson that has none yet. A meeting of the intake takes none: the task of its call goes in call_steps. "
+    ),
+    "call_steps": (
+        "lesson, with any action, of a meeting of the intake alone: the task of the call with Lelik that follows it, one text in "
+        "steps, as the skill coach-call-brief has it. Lelik knows nothing of the meeting, and the level of speaking rests on "
+        "what comes in that call, so the text has him ask for what the meeting left open. Send it when you offer the call, "
+        "before the last task of the meeting, since they may ring at once. It is played in every call of this intake until a "
+        f"newer one is there, and the learner is told nothing of what is in it. At most {STEPS_MAX} characters: a longer one is not "
+        "taken, and nothing of it is cut. A lesson of the unit's plan has its call_sheet instead."
     ),
     "line": (
         "lesson: the line of the unit's plan the lesson runs, by its id. Left out, open takes the next line of the plan. "
@@ -299,9 +309,10 @@ def taught_already(line: str, day: str) -> str:
             "over again.")
 
 
-def close_owes(reason: bool, unanswered: Sequence[str], task: bool = False, sheet: bool = False) -> str:
+def close_owes(reason: bool, unanswered: Sequence[str], task: bool = False, sheet: bool = False,
+               steps: bool = False) -> str:
     """The close that comes back once: what its end is still owed, and why each is wanted. `task`, `sheet`: the call's task
-    and its sheet written anew."""
+    and its sheet written anew; `steps`: the task of an intake's call."""
     parts = []
     if reason:
         parts.append("why the line was not gone through to its end is not said: send line_ran, and with cut_short stopped or "
@@ -316,6 +327,10 @@ def close_owes(reason: bool, unanswered: Sequence[str], task: bool = False, shee
     if sheet:
         parts.append("the sheet of the call was not written anew: send call_sheet from what was really met, since Lelik plays "
                      "the one the lesson was opened with until then, with what was not reached in it")
+    if steps:
+        parts.append("what Lelik is to ask in the call of this meeting is not written: send call_steps, as coach-call-brief has it, "
+                     "from what the meeting left open, since until then he plays the last one written in this intake, or, with none, "
+                     "a general task that knows nothing of what you found; when they want no calls, homework says none instead")
     return ("the end is said in one call, and this one leaves something out: " + "; ".join(parts) + ". Send the close again "
             "in this same reply with all it had, but the evidence that is written, and what you can add; it is taken then as "
             "it comes, so nothing is made up to fill it, and the learner is asked nothing more")
@@ -362,8 +377,8 @@ SHEET_FOR_PRACTICE: Final[str] = (" The call_sheet is on the lesson's record, bu
                                   "no lesson waits for it.")
 SHEET_NEEDS_LESSON: Final[str] = (" The call_sheet was not kept: it is of a lesson, and none was opened today; it comes with "
                                   "the opening, or with a report of the lesson it is of.")
-SHEET_NOT_OWED: Final[str] = (" The call_sheet was not kept: a meeting of the intake has none, and Lelik has the task of its "
-                                "call already.")
+SHEET_NOT_OWED: Final[str] = (" The call_sheet was not kept: a meeting of the intake has none, and the task of its call goes "
+                                "in call_steps.")
 NO_SHEET_YET: Final[str] = (" Its call has no sheet yet, so Lelik knows nothing of it: send call_sheet with action record.")
 REASON_SHEET_UNWRITTEN: Final[str] = "it could not be written right now"
 
@@ -371,6 +386,33 @@ REASON_SHEET_UNWRITTEN: Final[str] = "it could not be written right now"
 def sheet_refused(reason: str) -> str:
     return (f" The call_sheet was not kept: {reason}. The rest stands as it is said here; send the sheet alone, put right, by the "
             "same action in this same reply. Until then Lelik plays the one the lesson has, if it has any.")
+
+
+STEPS_WHY: Final[str] = "the task of the meeting's call was written after its close"
+STEPS_KEPT: Final[str] = (" The call_steps is on the meeting's record: Lelik plays it from the next call on, in each call of this intake "
+                          "until a newer one is there.")
+STEPS_ON_OPEN: Final[str] = (" The call_steps is on the record of the meeting that is open now, in place of the one it had, since the one "
+                             "written last is played: Lelik plays it from the next call on, in each call of this intake until a newer "
+                             "one is there.")
+STEPS_NEED_MEETING: Final[str] = (" The call_steps was not kept: it is of a meeting of the intake, and none was opened today; it comes "
+                                  "with the opening, or with a report of the meeting it is of.")
+STEPS_NOT_HERE: Final[str] = (" The call_steps was left out: it is the task of an intake's call, and only a meeting of an intake that is going "
+                              "on takes one.")
+REASON_STEPS_UNWRITTEN: Final[str] = "it could not be written right now"
+
+
+def steps_wait(status: str) -> str:
+    return (f" The call_steps is on record. The course is {status}, and until it goes on a call has no task of the intake; "
+            "from then on Lelik plays it, in each call of this intake until a newer one is there.")
+
+
+def reason_steps_long(length: int) -> str:
+    return f"it has {length} characters and may have {STEPS_MAX}, and nothing of it is cut"
+
+
+def steps_refused(reason: str) -> str:
+    return (f" The call_steps was not kept: {reason}. The rest stands as it is said here; send it alone, put right, by the same "
+            "action in this same reply. Until then Lelik plays the last one written in this intake, or, with none, a general task.")
 
 
 def plan_now(parts: Sequence[str], first: bool, same: bool) -> str:

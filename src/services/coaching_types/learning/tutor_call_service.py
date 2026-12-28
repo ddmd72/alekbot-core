@@ -43,15 +43,20 @@ one-public-class rule is waived on purpose, they are the service's own arguments
 
 Public interface:
     TutorCallService(projects, template_of, workspace, users, *, delivery, now=..., course=None, marked=none_marked,
-                     unread=None)
+                     unread=None, read_first=None)
         course(user_id, slug, zone) -> Optional[CallCourse]      None: the project is no programme;
                                                                  no reader at all: as if none were
         marked(user_id, slug, path) -> Optional[CallMark]        how a sent call stands whose review failed; None: none did
         unread(user_id, slug, zone, path, text)                  marks a sent call that gets no review
+        read_first(user_id, slug, path) -> bool                  queues the reading of a course's call, which then queues the
+                                                                 review itself (`call_read_task.py`); False: nothing reads it,
+                                                                 and the review is queued here
     call_context(project) -> Optional[TutorCallContext]
     send_call(user_id, account_id, text, name, title, opening=None) -> CallTextFileOutcome     never raises
     send_call_again(user_id, name, opening) -> bool      never raises; False: a new try was due and could not be started
-    queue_review_again(queue, deadline_s, user_id, slug, path, attempt, delay_s, name="")       a later try of a review that
+    queue_review(queue, deadline_s, user_id, slug, path, marks=())      the review of a sent call; `marks`: what a reader of the
+                                                         whole call marked (`call_marks.marks_sent`)
+    queue_review_again(queue, deadline_s, user_id, slug, path, attempt, delay_s, name="", marks=())     a later try of a review that
                                                          failed; `name`: what names the task, when it is not the try's number
 """
 from __future__ import annotations
@@ -59,7 +64,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
-from typing import TYPE_CHECKING, Awaitable, Callable, Dict, Optional, Tuple, Union
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, Optional, Sequence, Tuple, Union
 
 from ....domain.call_local_tool import ServeList
 from ....domain.call_opening import CallOpening
@@ -98,6 +103,7 @@ if TYPE_CHECKING:
 CourseOf = Callable[[str, str, str], Awaitable[Optional[CallCourse]]]
 MarkOf = Callable[[str, str, str], Awaitable[Optional[CallMark]]]
 Unread = Callable[[str, str, str, str, str], Awaitable[None]]
+ReadFirst = Callable[[str, str, str], Awaitable[bool]]
 ONE_PRESS_S = 300           # presses that close together are one: the queue refuses a second task of one name
 
 
@@ -148,13 +154,33 @@ class CallDelivery:
     alerts: Optional[AlertSinkPort] = None
 
 
+async def queue_review(queue: Union["TaskDispatchService", TaskQueue], deadline_s: int, user_id: str, slug: str, path: str,
+                       marks: Sequence[Any] = ()) -> None:
+    """The first try of a sent call's review, named by the kept file: whoever queues it, one call has one while it lives. An
+    enqueue that failed raises."""
+    name = f"{user_id}:{path}"
+    if marks:
+        await queue.enqueue_worker_task(
+            "tutor_call_review", {"user_id": user_id, "slug": slug, "path": path, "marks": list(marks)},
+            deadline_seconds=deadline_s, dedup_key=name)
+    else:
+        await queue.enqueue_worker_task("tutor_call_review", {"user_id": user_id, "slug": slug, "path": path},
+                                        deadline_seconds=deadline_s, dedup_key=name)
+
+
 async def queue_review_again(queue: Union["TaskDispatchService", TaskQueue], deadline_s: int, user_id: str, slug: str, path: str,
-                             attempt: int, delay_s: int, name: str = "") -> None:
+                             attempt: int, delay_s: int, name: str = "", marks: Sequence[Any] = ()) -> None:
     """The review of a course's call once more, `delay_s` seconds from now (`TutorCallReviewTask`, which counts the tries).
     Named by the call and the try, so a repeated enqueue makes no second one. An enqueue that failed raises."""
-    await queue.enqueue_worker_task(
-        "tutor_call_review", {"user_id": user_id, "slug": slug, "path": path, "attempt": attempt},
-        delay_seconds=delay_s, deadline_seconds=deadline_s, dedup_key=f"{user_id}:{path}:{name or attempt}")
+    named = f"{user_id}:{path}:{name or attempt}"
+    if marks:
+        await queue.enqueue_worker_task(
+            "tutor_call_review", {"user_id": user_id, "slug": slug, "path": path, "attempt": attempt, "marks": list(marks)},
+            delay_seconds=delay_s, deadline_seconds=deadline_s, dedup_key=named)
+    else:
+        await queue.enqueue_worker_task(
+            "tutor_call_review", {"user_id": user_id, "slug": slug, "path": path, "attempt": attempt},
+            delay_seconds=delay_s, deadline_seconds=deadline_s, dedup_key=named)
 
 
 class TutorCallService:
@@ -170,6 +196,7 @@ class TutorCallService:
         course: Optional[CourseOf] = None,
         marked: MarkOf = none_marked,
         unread: Optional[Unread] = None,
+        read_first: Optional[ReadFirst] = None,
     ) -> None:
         self._projects = projects
         self._template_of = template_of
@@ -180,6 +207,7 @@ class TutorCallService:
         self._course = course
         self._marked = marked
         self._unread = unread
+        self._read_first = read_first
 
     async def _open_project(self, user_id: str, slug: Optional[str]) -> Optional[Project]:
         if not slug:
@@ -372,17 +400,29 @@ class TutorCallService:
 
     async def _queue_review(self, user_id: str, slug: str, path: str) -> bool:
         """One `tutor_call_review` worker task, named by the kept file: a second press of the same call is the same
-        task while it lives. False: it could not be queued."""
+        task while it lives. A course's call is read whole before it, and that reading queues it; where it cannot be, the review
+        is queued here, without its marks. False: it could not be queued."""
+        if await self._reads_first(user_id, slug, path):
+            logger.info("[TutorCall] %s: the reading of a call of %s queued, its review follows it", user_id[:8], slug)
+            return True
         try:
-            await self._delivery.queue.enqueue_worker_task(
-                "tutor_call_review", {"user_id": user_id, "slug": slug, "path": path},
-                deadline_seconds=self._delivery.review_deadline_s, dedup_key=f"{user_id}:{path}")
+            await queue_review(self._delivery.queue, self._delivery.review_deadline_s, user_id, slug, path)
         except Exception as exc:
             await self._failed(user_id, slug, f"the call's file was posted and kept as {path} but its review was not "
                                               f"queued: {exc}", exc)
             return False
         logger.info("[TutorCall] %s: call review of %s queued", user_id[:8], slug)
         return True
+
+    async def _reads_first(self, user_id: str, slug: str, path: str) -> bool:
+        if self._read_first is None:
+            return False
+        try:
+            return await self._read_first(user_id, slug, path)
+        except Exception:
+            logger.error("[TutorCall] %s/%s: the reading of the call was not queued; it is reviewed without it", user_id[:8],
+                         slug, exc_info=True)
+            return False
 
     async def _failed(self, user_id: str, slug: str, what: str, exc: Optional[BaseException] = None) -> None:
         logger.error("[TutorCall] %s/%s: %s", user_id[:8], slug, what, exc_info=exc)

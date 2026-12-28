@@ -22,7 +22,7 @@ from tests.support.prod_graph import ACCOUNT_ID, USER_ID
 from tests.support.scripted_llm import tools
 from tests.unit.composition.test_application_graph_learning_course import (  # noqa: F401  (open_chats is a fixture)
     SLUG, _Chats, _reply, _said, open_chats)
-from tests.unit.composition.test_application_graph_learning_runs import _bodies, _course, _Down, _sent_call
+from tests.unit.composition.test_application_graph_learning_runs import _bodies, _course, _Down, _reviews, _sent_call
 from tests.unit.web.test_voice_web_call_app import MemoryStore
 
 pytestmark = pytest.mark.slow       # builds and starts the production graph
@@ -93,7 +93,7 @@ async def test_a_lessons_sheet_waits_in_the_block_and_a_call_kept_unsent_makes_t
          "started_at": (ended - timedelta(minutes=5)).isoformat(), "ended_at": ended.isoformat()}], False)
     block = _block((await _rung(chats))[0])
     assert "Toy call scene" in _task(block) and 'repeat: "yes"' in block
-    assert _bodies(REVIEW) == []
+    assert await _reviews(chats) == []
 
 
 def _queued_for(attempt: int) -> datetime:
@@ -112,6 +112,7 @@ async def _marks(chats: _Chats) -> List[Dict[str, Any]]:
 
 async def _refused(chats: _Chats, tries: int) -> List[str]:
     """The newest queued try, `tries` times over, with every model down."""
+    await _reviews(chats)
     script, chats.script = chats.script, _Down()
     answers = [(await chats.work(_bodies(REVIEW)[-1]))["status"] for _ in range(tries)]
     chats.script = script

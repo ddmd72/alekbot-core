@@ -109,6 +109,7 @@ All Scheduler jobs POST to the main service, with OIDC (`/health` keep-alive exc
 | `coaching_plan_run` | Cloud Task | `PlanRunTask` | Payload `{user_id, slug, key, look}`: one run of the coach's own that makes a programme's next plan, nothing posted (see § Coaching Plan Run); 400 on a malformed payload; 501 like the day tick |
 | `coaching_kept_text` | Cloud Task | `KeptTextTask` | Payload `{user_id, slug, sitting}`: posts the text a closed sitting keeps for its client, once they are quiet, no model call (see § Coaching Kept Text); 400 on a malformed payload; 501 like the day tick |
 | `coaching_talk_read` | Cloud Task | `TalkReadTask` | Payload `{user_id, slug, generation, key, look, tries, since}`: a folded talk read once more by a model, its findings written to the programme's records (see § Coaching Talk Read); 400 on a malformed payload; 501 without a reader, the fold or the task queue |
+| `coaching_call_read` | Cloud Task | `CallReadTask` | Payload `{user_id, slug, path, attempt}`: a sent call of a course read whole by a model before its review, which it then queues (see § Tasks without a Scheduler job); 501 without the project store or the workspace |
 | `tutor_call_review` | Cloud Task | `TutorCallReviewTask` | The call review run of a tutor call the learner sent to its Learning project: one Smart run in the project's workroom over the kept call file, a course's first try on OpenAI (`decisions/course_call_review_on_openai.md`; see § Tasks without a Scheduler job); 501 without the project store or the workspace |
 | `geoip_refresh` | Scheduler | `GeoDatabaseRefreshTask` | Weekly (Wednesday 04:43 UTC): downloads the GeoLite2 City database and overwrites the one stored copy (see § GeoIP Refresh); 501 without the MaxMind keys or the media bucket |
 | `billing_daily_summary` | Scheduler | `BillingDailySummaryTask` | Daily per-account usage report; 501 without the alert sink or account repo |
@@ -135,6 +136,7 @@ A task type whose budget can exceed 10 minutes must pass `deadline_seconds` to `
 | `drive_sync` (every enqueue) | `src/domain/drive_index_params.py::TICK_DEADLINE_S` |
 | `memory_inbox_triage`, `memory_inbox_final` (the sweep's enqueue, a deferral, a retry, the confirmation's own task) | `src/domain/memory_inbox_task_keys.py::INBOX_DEADLINE_S` (1800 s, the review's value); a deferral is delayed by `LEASE_BUSY_RETRY_DELAY_S` |
 | `project_draft_event` | `dispatch_deadline_s(EXTERNAL_TASK)`, the SLA kind its turn runs under (`project_draft_event_task.DRAFT_EVENT_KIND`), passed to `ProjectDraftEventSender` by composition |
+| `coaching_call_read` | `src/services/coaching_types/learning/call_read_task.py::CALL_READ_DEADLINE_S` (1800 s, the Cloud Tasks maximum); the first reading, which the review waits for, is cut at 300 s (`COACHING_CALL_READER`), a later one at 1,320 s |
 | `tutor_call_review` | `dispatch_deadline_s(EXTERNAL_TASK)`, the SLA kind its run takes (`tutor_call_review_task.CALL_REVIEW_KIND`), passed to `TutorCallService` in its `CallDelivery` by composition |
 | `project_fold` (every trigger) | `src/domain/project_fold_task_keys.py::FOLD_DEADLINE_S` (1800 s); one fold call is made only while its agent budget plus `DEADLINE_RESERVE_S` (210 s) is left |
 | `project_keepalive` | `src/domain/project_keepalive.py::KEEPALIVE_DEADLINE_S` (300 s): one prefill-only call, cut at 120 s (`PROJECT_KEEPALIVE.call_timeout_s`) |
@@ -590,6 +592,16 @@ nothing. Deleting the live job, then, in a later change, the two retired task ty
   `failed` (the call failed: no retry, the chain ends), `missed` (the ping read no more than it wrote or sent uncached:
   the chain ends) or `pinged`. The call is `ProjectKeepaliveAgent` (agent type `project_keepalive`: its own billing
   and `prompt_content` row); its answer is discarded and nothing is stored or delivered.
+- **`coaching_call_read`** is enqueued by `TutorCallService.send_call` in place of the review, for a call of a coaching
+  programme while `COACHING_TALK_READ` is on (no Scheduler job); when it cannot be enqueued the review is queued
+  directly. Body `{user_id, slug, path, attempt}`, dedup key `coaching_call_read:<user_id>:<path>:<attempt>`. The first
+  try reads the call, writes its records and queues `tutor_call_review` with the marks in the body (`marks`), under the
+  review's own name `<user_id>:<path>`. The review is queued also when the reading fails, without marks, and also with
+  nothing to read it (the switch turned off meanwhile); a delivery after one that died reads nothing, queues it and the next try. A
+  failed try queues the next (attempts 2 to 5, after 15 minutes, 45 minutes, 3 and 8 hours), which writes records only
+  and never queues a review. Answers: 400 a body that names no call file; 200 `skipped`, `gone`, `read`, `not_read`;
+  200 `unread` when the review could not be queued on the last delivery and the call is marked so; 503 (delivered again)
+  when the review or a next try could not be queued. The contract is `call_read_task.py`'s docstring.
 - **`tutor_call_review`** is enqueued by `TutorCallService.send_call` when the learner sends a lesson call to its
   project (`OwnerInboxService.send_one` on the call's owner inbox item, `decisions/lesson_calls_in_owner_inbox.md`:
   asking Lelik during the call, sent at the call's end report `/voice/submit-transcript`, the call page's button after

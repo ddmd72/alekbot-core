@@ -32,7 +32,7 @@ from .lesson_rule import CUT_SHORT, CourseThings, item_labels
 from .pages import WORDS_LEDGER
 from .strands import WORKED, call_reviewed, homework_words, owing_lesson, waiting_homework
 from .topic_map import BLOCK_FIELD
-from .vocabulary import CAN_DO_ATTEMPT, CHECK_TASK, ERROR, ITEM_LABEL, TASK_STEP, VERDICT
+from .vocabulary import CAN_DO_ATTEMPT, CHECK_TASK, ERROR, ITEM_LABEL, NOT_FOLLOWED, TASK_STEP, VERDICT
 from .word_lists import word_records
 from .word_schedule import DueWord, WordResult
 
@@ -147,8 +147,9 @@ def _broke_off(facts: Facts, lesson: SittingRecord) -> bool:
 
 
 def _answered(facts: Facts, lesson: SittingRecord) -> bool:
-    """Whether an answer was recorded since it was opened: then it is under way, though no part of it is finished yet."""
-    return any(e.envelope.at >= lesson.opened_at for e in evidence(facts, *WORKED) or ())
+    """Whether an answer was recorded since it was opened: then it is under way, though no part of it is finished yet. What a
+    reading of an earlier call marked meanwhile is no answer given in it."""
+    return any(e.envelope.at >= lesson.opened_at and e.evidence_kind != NOT_FOLLOWED for e in evidence(facts, *WORKED) or ())
 
 
 def lesson_begins(facts: Facts) -> Optional[RankedCard]:

@@ -1,22 +1,23 @@
 """
 The one model call of a coaching programme's independent reader: a text code assembled, asked on the project's own
 execution setting, answered by one JSON object that is read strictly. Shared by the plan checker
-(`agents/coaching_plan_checker_agent.py`) and the talk reader (`agents/coaching_talk_reader_agent.py`), which are each a
-`BaseAgent` of their own and hand their `_call_llm` to it.
+(`agents/coaching_plan_checker_agent.py`), the talk reader (`agents/coaching_talk_reader_agent.py`) and the call reader
+(`agents/coaching_call_reader_agent.py`), which are each a `BaseAgent` of their own and hand their `_call_llm` to it.
 
 Two public names on purpose: the call and the failure it raises.
 
 Public interface:
-    CoachingOneCall(prompt_builder, resolver, user_config, prompt_agent_type, log_name, prompt_unavailable,
-                    invalid_output, max_tokens, call_timeout_s, max_parse_retries, read_answer, response_schema)
+    CoachingOneCall(resolver, user_config, log_name, prompt_unavailable, invalid_output, max_tokens, call_timeout_s,
+                    max_parse_retries, read_answer, response_schema, prompt_builder=None, prompt_agent_type="", instruction="")
         .ask(call_llm, slug, setting, project_type, text) -> (answer, tokens)      OneCallFailure
         .instruction() -> str                                                      OneCallFailure
     OneCallFailure                           its text starts with the caller's error code
     project_billing_tag(message, kind)       the project's spend tag of the message, or None
 
-In: the text, one user message; no history, tools, memory, biography or notes. The system part is the caller's Firestore
-prompt (`COGNITIVE_PROCESS_…` and `OUTPUT_FORMAT_…`); a prompt that cannot be assembled whole fails the call, and no
-inline text exists. Out: one JSON object, read by `read_answer`.
+In: the text, one user message; no history, tools, memory, biography or notes. The system part has one source, which the
+caller names when it builds the call, and never a second one to fall back to: the caller's Firestore prompt
+(`COGNITIVE_PROCESS_…` and `OUTPUT_FORMAT_…`), where a prompt that cannot be assembled whole fails the call, or a text of
+the domain that ships with the code (`instruction`). Naming both, or neither, is refused. Out: one JSON object, read by `read_answer`.
 
 **The model** is the project's own execution setting. `setting` comes with each message, read fresh by the task, and is
 resolved with the project's type by `project_execution_override`, the function Smart's project turn resolves it with, so
@@ -74,10 +75,14 @@ def project_billing_tag(message: AgentMessage, kind: ProjectSpendKind) -> Option
 class CoachingOneCall:
     """One call, one JSON answer; see the module docstring."""
 
-    def __init__(self, *, prompt_builder: PromptBuilderPort, resolver: "TaskExecutionResolver",
-                 user_config: "EffectiveConfig", prompt_agent_type: str, log_name: str, prompt_unavailable: str,
-                 invalid_output: str, max_tokens: int, call_timeout_s: int, max_parse_retries: int,
-                 read_answer: Callable[[Any], Any], response_schema: Mapping[str, Any]) -> None:
+    def __init__(self, *, resolver: "TaskExecutionResolver", user_config: "EffectiveConfig", log_name: str,
+                 prompt_unavailable: str, invalid_output: str, max_tokens: int, call_timeout_s: int, max_parse_retries: int,
+                 read_answer: Callable[[Any], Any], response_schema: Mapping[str, Any],
+                 prompt_builder: Optional[PromptBuilderPort] = None, prompt_agent_type: str = "",
+                 instruction: str = "") -> None:
+        if bool(instruction.strip()) is (prompt_builder is not None and bool(prompt_agent_type)):
+            raise ValueError("the call's instruction is a Firestore prompt or a given text, and one of them")
+        self._given = instruction.strip()
         self._prompt_builder = prompt_builder
         self._resolver = resolver
         self._user_config = user_config
@@ -129,7 +134,9 @@ class CoachingOneCall:
                              f"no readable answer in {self._max_parse_retries + 1} calls: {error}")
 
     async def instruction(self) -> str:
-        """The system part, assembled whole from Firestore, or a failure."""
+        """The system part: the text given, or the prompt assembled whole from Firestore, or a failure."""
+        if self._given or self._prompt_builder is None:
+            return self._given
         try:
             prompt = await self._prompt_builder.build_for_agent(
                 agent_type=self._prompt_agent_type, user_id=None, account_id=None, include_biographical=False,

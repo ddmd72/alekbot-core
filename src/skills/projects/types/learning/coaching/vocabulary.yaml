@@ -208,6 +208,16 @@ evidence_kinds:
       - {name: outcome, kind: enum, values: [read, given_up]}
     sources: [file_quote]
     by_code: true
+  # One place of a sent call where the learner did not follow what Lelik had just said, as a reading of the whole call marked
+  # it (`call_marks.py`). The quote is the learner's own line there; `answer` its number among their lines of the file, `asked`
+  # Lelik's line before it, `helped` what he did next that helped. Written by code, and no mark against the learner.
+  - id: "learning:not_followed"
+    fields:
+      - {name: answer, kind: integer, minimum: 1}
+      - {name: asked, maximum: 300}
+      - {name: helped, kind: enum, values: [repeated, simpler, own_language, nothing]}
+    sources: [file_quote]
+    by_code: true
 
 plan_fields:
   unit_kinds: [book, task]

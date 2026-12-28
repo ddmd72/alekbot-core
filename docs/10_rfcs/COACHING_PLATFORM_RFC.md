@@ -1531,6 +1531,14 @@ subscribes to known attributes.
     plan; `help` of an evidence is about one attempt.
   - *No cap in a course*: how much is new is the plan's to say, so the refusal of a fourth new phrase of a block a day and
     its `asked_for_more` hold only for a Learning project without a course, as before.
+- **The task of an intake's call** is the coach's: one text in steps (`call_steps`, written by the op `lesson` in a
+  meeting of the intake, form in `coach-call-brief`), kept on the meeting's record. The call plays the one written last
+  in the intake, and only with none the fixed tasks of the code. A measuring call says a question again in simpler
+  words and never translates it.
+- **A sent call is read whole before its review** (the task `coaching_call_read`, on unless `COACHING_TALK_READ` is
+  off): a model on the project's own setting marks every answer of the learner's, code writes `learning:not_followed`
+  for each one not followed, and the review gets the marks as one reader's opinion. A failed reading lets the review go
+  without them and is tried again by itself.
 - **The call review** reads the kept call file's task part; the call carries the key of its lesson and the sheet it
   opened with. The review writes verdicts, samples and errors with quotes through the kernel tool, and brings the call
   in when what it was for came up: the open lesson is fed, a closed one is judged again (`amend`), whatever the day.

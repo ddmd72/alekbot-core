@@ -52,9 +52,11 @@ except for their import paths, but for the first group (P16a):
   `call_desk_texts.py` (what its review is answered), `call_measure.py` (a call that measures), `call_talk.py` (how
   Lelik talks in it: words and a pace, the coach's or code's), `call_pace.py` (how fast he spoke in the end, told to the
   coach), `call_evidence.py` (what is on record of a call read again), `call_found.py` (what the last reviewed call left
-  for the next lesson, and what happened in it), `call_tries.py` (when a failed review is tried again) and
-  `call_unread.py` (code's marks of a call nobody has read, and what the coach is told of it). The service half is
-  `call_desk.py`, below.
+  for the next lesson, and what happened in it), `call_tries.py` (when a failed review is tried again),
+  `call_unread.py` (code's marks of a call nobody has read, and what the coach is told of it), `call_steps.py` (the task
+  of an intake's call, as the coach wrote it), and for the reading of a call before its review `call_marks.py` (the
+  marks of the learner's answers) and `call_reading_texts.py` (what the reader is asked). The service half is
+  `call_read_task.py` and `call_desk.py`, below.
 - **What a course computes and shows** (P16e): `word_lists.py` (the learner's three lists, learnt, under review and
   next, each defined once; the words of a day: the round, the one easy word of a quiet day, another each day (with none
   due, `practice.py` gives one phrase of a recent lesson), the stuck ones; how the words go: due, due some days ago,
@@ -206,11 +208,13 @@ desk per run; its docstring is the table of every action in every state of the e
   needs one call.
 - **The end is one call.** The close of today's lesson (the tutor's, or a report that writes one whole) brings the last
   answers, why the line stopped, `homework`, the learner's task as the goodbye gives it, and `call_sheet`, written anew
-  from what was really met. The first in a run that leaves one of them out comes back with what is missing and why; the
+  from what was really met; of a meeting of the intake it brings `call_steps` in its place, unless its record has one
+  already or `homework` says that they want no calls. The first in a run that leaves one of them out comes back with what is missing and why; the
   next is taken as it comes. That it was asked lives on the desk, one a run, so a turn run again is asked anew. The phrase
   sheet sent after a close that came back goes out and closes nothing: one answer says one thing of the lesson. When no
   second close comes, the fold ends the lesson once they are quiet. A sheet that does not hold is refused by itself and the lesson closes all the same. A lesson
-  whose call is in already owes neither, and an old lesson and a meeting of the intake never do.
+  whose call is in already owes neither, and an old lesson never does; a meeting of the intake owes neither, only its
+  `call_steps`.
 - **The task stands in the goodbye.** The learner may ring the moment the talk is over, so nothing of it waits five
   minutes any more. What it says is one text for the tutor and the fold (`call_task_texts.py`): how to ring and to send as
   fact, and no phrase to have ready that the sheet looks for. Whether the lesson counts with the call is not in it: the
@@ -253,12 +257,20 @@ desk per run; its docstring is the table of every action in every state of the e
   switch between old and new.
 - **A lesson of a line is opened with the tutor's plan and the sheet of its call** (`lesson_plan`, the kernel's piece;
   `coaching/ENGINEERING.md`, "A sitting's plan"; `call_sheet`, `lesson_sheet.sheet_schema`): refused without either, in
-  one sentence for both. So a call rung in the middle of the evening has its matter already. A meeting of the intake takes no sheet. A
+  one sentence for both. So a call rung in the middle of the evening has its matter already. A meeting of the intake takes no sheet but
+  `call_steps` (below). A
   lesson code opened, by a phrase or a sheet, takes both with a later action; the same fields change them, and the sheet
   before is not kept. One reported whole keeps no plan, and the answer says so. The desk checks nothing of it: it hands
   it on with the ids Learning vouches for (`known`: the learner's words, read only when a plan came, and what the packs
   teach: items, spelling rules, can-dos, check tasks). A change of the plan sent with a close is kept also when the
   close is refused, and the answer says both.
+- **The task of an intake's call is `call_steps`** (`call_steps.py`): one text in steps, in the form
+  `coach-call-brief` gives, on the record of its meeting (a field written by code alone). It is no sheet: no lesson
+  waits for its call or owes one. Any action of the op takes it, only for a meeting of an intake that is going on; code
+  holds it to being there and to its length (`STEPS_MAX`), and a longer one is refused whole. Every call of that intake
+  plays the one written last until a newer one is written (`steps_in_force`, by the instant of writing, not by the
+  meeting's day); one of an earlier intake is never played. So a text sent for another meeting while the open one has
+  its own takes that one's place. While such a meeting is open the chat's summary says whether it is written.
 - **The lists of `learner_record` are text arguments** (`records`, `evidence`, `lesson_plan`, `call_sheet`;
   `decisions/claude_list_arguments_as_text.md`). One that does not read as JSON is refused (`records`) or named beside
   the desk's answer (the others), and the call is failed.
@@ -341,7 +353,7 @@ the project has a programme; before that a call, its file and its review are wha
 
   | The course | The call |
   |---|---|
-  | in the intake | how they speak, in code's words: three things to do, others in each call of this intake (`INTAKE_TASKS`), counted by the calls' results since the intake began; a call still being read is not counted |
+  | in the intake | how they speak: the steps the coach wrote last in this intake (`call_steps`), played as they are; with none written, code's three things to do, others in each call of this intake (`INTAKE_TASKS`), counted by the calls' results since the intake began, a call still being read not counted |
   | a lesson owes its call, or a call broke off within the last 25 minutes | that lesson's sheet, in a pause too |
   | the unit's lines are run and its last lesson owes no call | the unit's final task, as the course's map words it; of no lesson |
   | the call of the last sheet is in, or on its way | the same situation once more with one thing changed; practice, of no lesson |
@@ -360,9 +372,10 @@ the project has a programme; before that a call, its file and its review are wha
   situation, when it is settled, what to look for by id with the moment that needs it, what may be taught, one passage
   to understand by ear, and how he talks. A sheet over a limit is refused with everything that is wrong in it (a
   required part sent in a wrong form is named for its form, not as missing), and nothing is cut: half a text would send him
-  into half a scene. How to write one is `coach-call-brief`, the one text for
-  all who do: the coach planning an evening or ending it, the quiet fold, and the review writing a smaller sheet for
-  what is missing.
+  into half a scene. The coach planning an evening or ending it writes it by
+  `coach-call-brief`. The quiet fold and the review writing a smaller sheet for what is missing do not open that skill:
+  `FOLD.md` and `lang-call-review` themselves ask of them plainer words in `situation` for the hardest lines, and in
+  each `moment` how Lelik nudges when the thing does not come.
 - **In the block the sheet is the `task`**, the name the role text has always gone by. Of what is looked for he gets the
   words and not the ids. An empty part is left out whole. One principle keeps teaching and measuring apart: the first
   try is the learner's, and what comes after it may be taught, from the sheet's words and from no rule of his own.
@@ -411,7 +424,8 @@ the project has a programme; before that a call, its file and its review are wha
 - **The sheet travels with the call**: on its opening record beside the key of the lesson and its plan line (`sheet`; an
   older revision drops a key it does not know and still sends the call), then in the kept file under a heading of its
   own. The copy posted in the channel has neither it nor the pace's part: the learner never reads the scene, and may
-  play it again. A call with no sheet keeps its `task` there. A file from before may hold a list of phrases
+  play it again. A call with no sheet keeps its `task` there, line breaks and all, so a task in steps comes back as
+  written. A file from before may hold a list of phrases
   (`must_say`); it is still read by it.
 - **Whether a passage was heard or read** (`decisions/call_text_put_away.md`): the learner may put the call's text away.
   Every block says what the text on the screen does to listening and how Lelik may ask for it, tied to the relay's note that
@@ -421,10 +435,23 @@ the project has a programme; before that a call, its file and its review are wha
   the passage until the answer, else that it cannot be told. Nothing is computed from them.
 - **A call may measure** (`call_measure.py`'s table): the intake's, one whose sheet names check tasks, and the unit's
   final task. In the block it is a field `measure` beside `task`, the task opens with the words that this call is to
-  hear how the learner speaks, and the framing says why no help is given; the block of any other call is as it was. The
+  hear how the learner speaks, and the framing says why no help is given; the block of any other call is as it was. A
+  question not followed is said again in simpler words (the step's, when it gives some), then once in easier words of
+  Lelik's own, and never translated, whatever the learner's wishes about their own language. The
   review's header then names the text the chat judges the same sample by (`coach-intake`, `coach-block-check`,
   `coach-unit-end`), for its scale alone: the step's decision stays with the coach. A call of the intake is judged as a whole
   in the note of its sample; the can-dos of its task are recorded beside it, for the lessons, and no phrase is kept from it.
+- **A sent call of a course is read whole before its review** (`call_read_task.py`, the `/worker` task
+  `coaching_call_read`; its docstring is the table of every outcome; on unless `COACHING_TALK_READ` is off). One model
+  call on the project's own execution setting (`src/agents/coaching_call_reader_agent.py`; its instruction is the domain
+  text `call_reading_texts.py`, no Firestore prompt) marks each of the learner's answers: followed Lelik or not, what
+  helped, how it was said, its mistakes. The reader is given the talk alone, never the sheet or the task. Code writes
+  `learning:not_followed` for each answer marked not followed, quoting the learner's line by its place in the file, then
+  queues `tutor_call_review` with all the marks in its body: the review's header shows them as one reader's opinion, and
+  marks too long to send are left out. A reading that fails, or a record not written, never costs the review: it is
+  queued anyway (with no marks when the reading gave none) and the reading tries again by itself after `READ_WAITS_S`,
+  writing records only. What is on record of a call is not written again. These records come before the review, so they
+  show no review and no answer of an open lesson, and are not what an earlier review left.
 - **A review that fails is tried again**, three tries, the later ones about 2 and 15 minutes after the first
   (`call_tries.py`), so it may come while a lesson runs or after one. What it writes is dated by the call's day and
   belongs to the lesson the kept file names; a lesson open in the chat stays open. The kernel drops a quote it holds
@@ -498,13 +525,17 @@ the project has a programme; before that a call, its file and its review are wha
 - **How the call went is `learning:call_task`**, the call's own record, written by code as soon as a close of the review
   says it (`outcome`: `done`, what it was for came up; `partly`, it did not or the call was broken off), with the
   lesson's key in `about`. The first word stands when a call is read again.
-- **What the call found reaches the next lesson** by one line of the chat's summary, `learning:call_found`
+- **What the call found reaches the next lesson** by the chat's summary, `learning:call_found`
   (`call_found.py`'s table): whether the task was held, how fast Lelik spoke when it was not as asked, what went wrong
   with the learner's words, and the phrases missed that day, by their ids, four of each at most. It stands until a lesson is opened after the review, the next call is
   reviewed, or 14 days are over, so of two calls between two lessons it tells of the later alone. The words file does not
   say that an answer was given in a call, so the line speaks of the day and says that the miss may be from outside the
   call. The "last call reviewed" of the line on Lelik goes by the same record (`strands.last_call`), since a call may leave no sample
   of speech and so no `learning:call_result`. A note the review leaves is on `client/notes.md` and not in the line.
+  The places of that call the learner did not follow stand in a line of their own, the last few by Lelik's words and
+  theirs, with the count of the recent days, until a lesson is opened after both the review and the records. It is no
+  level of listening, and a call without such a record has no line, which does not say that all was followed. An unread
+  call's line counts these places too.
 - **What happened in the call's scene** goes on in the lessons, so it stays longer: who Lelik was, what was settled, what the learner
   told of themselves. The review writes it into the `note` of a sample (`lang-call-review`), no record of its own, and the same section shows it as
   `WHAT HAPPENED IN THE LAST CALL`: in the chat, in an open lesson too, in an ordinary day's message and in the planning run, until the
@@ -607,10 +638,11 @@ homework load), `coach-unit-end`, `coach-block-check` (the skill and level check
 `coach-review` (`review`, `finish`) and `coach-pause-return` (both ends of a return). Each says what its step is for,
 what a good result looks like and which writes end it; what code computes, refuses or shows is left to code. The ninth,
 `coach-lesson`, is the lesson box's text (`boxes.py`). The tenth, `coach-call-brief`, is the same box's second text,
-named by no anchor: how the sheet of a lesson's call is written, for whoever writes one. It says what Lelik knows and
+named by no anchor: how what Lelik plays in a call is written. It says what Lelik knows and
 what the review judges by, whom he plays, in what mood and why, what may be looked for and taught by kind of thing, how
-he talks to this learner, and that the learner's task and the sheet are one decision; `coach-unit-plan`, `coach-lesson`,
-`FOLD.md` and `lang-call-review` point to it. A unit's plan writes no scene: `coach-unit-plan` says what the lessons
+he talks to this learner, and that the learner's task and the sheet are one decision; `coach-unit-plan` and `coach-lesson`
+point to it; `FOLD.md` and `lang-call-review` do not, and state themselves what they need of it for a sheet. Its last
+part says how the task of an assessment's call is written (`call_steps`), and `coach-intake` points there. A unit's plan writes no scene: `coach-unit-plan` says what the lessons
 bring to their calls and in what order, and a line may say in `call_gives` what its call is to show; `coach-unit-map`
 has each unit name what of its task is said aloud. `coach-lesson` has each evening begin with a plan of the lesson's own
 (`lesson_plan`): the unit's plan does not know who came, so the text says what to weigh (how the learner comes, the

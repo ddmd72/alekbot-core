@@ -78,7 +78,10 @@ async def test_the_trial_has_no_call_and_says_so_of_a_sheet(kit_db):
     world = await LessonWorld(kit_db).begin((), bound_for="intake")
     opened = await world.wrote((await world.turn()).lesson("open", line="trial", call_sheet=ANY_SHEET))
     assert texts.SHEET_NOT_OWED.strip() in opened.result_str and "call_sheet" not in world.lessons()[0]["record"]
-    closed = await world.wrote((await world.turn()).once(op="lesson", action="close", line_ran="cut_short", stopped="outside"))
+    turn, end = await world.turn(), {"op": "lesson", "action": "close", "line_ran": "cut_short", "stopped": "outside"}
+    asked = await turn.once(**end)              # once, for the task of the intake's call, and never for a sheet
+    assert asked.failed and "send call_steps" in asked.result_str and "call_sheet" not in asked.result_str
+    closed = await world.wrote(turn.once(**end))
     assert "is closed" in closed.result_str and "Lelik" not in closed.result_str
 
 

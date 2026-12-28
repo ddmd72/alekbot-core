@@ -1829,7 +1829,8 @@ parts. What lives where in it: [Learning's engineering map](../coaching_learning
   failed gets a new try). Then it is uploaded in the project's channel (`notify_file_bytes`; nothing posted is 502
   `failed`, and the kept file is taken back, `WorkspaceService.delete_background`, so the next press posts it; a file
   that cannot be taken back is alerted), and one `tutor_call_review` worker task is queued
-  (`docs/07_deployment/SCHEDULERS.md`; dedup key `<user>:<path>`). Each place answers in seconds: the wait, the write,
+  (`docs/07_deployment/SCHEDULERS.md`; dedup key `<user>:<path>`); for a call of a coaching programme, while
+  `COACHING_TALK_READ` is on, `coaching_call_read` is queued in its place and queues the review after it. Each place answers in seconds: the wait, the write,
   the upload and the enqueue run shielded from a disconnecting page or relay, so a cut never leaves a kept call unposted
   or a posted one unreviewed; the review, which takes minutes, never runs in a route (Cloud Run throttles the CPU once a
   response is sent). A file that could not be kept (the write raised, or the name holds another file) is still posted,

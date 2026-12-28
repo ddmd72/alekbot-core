@@ -78,14 +78,14 @@ from .lesson_rule import CALL_FIELD, IN_PART, LESSON_THINGS, SHEET_FIELD, Course
 from .lesson_sheet import GIVES, LOOK_FOR, CallStands, HeldCall, Sheet, Waiting, call_of, left_open, sheet_of, sheet_text, sheet_waiting
 from .pages import ITEMS_FOLDER, NO_CORNER, WORDS_LEDGER, WORDS_PAGE
 from .practice import LESSON, last_lessons
-from .vocabulary import (ASKED_SKILLS, CALL_PACE, CALL_RESULT, CALL_TASK, CALL_UNREAD, CAN_DO_ATTEMPT, CHECK_TASK, ERROR, HOMEWORK_DONE, ITEM_LABEL,
+from .vocabulary import (ASKED_SKILLS, CALL_PACE, CALL_RESULT, CALL_TASK, CALL_UNREAD, CAN_DO_ATTEMPT, CHECK_TASK, ERROR, HOMEWORK_DONE, ITEM_LABEL, NOT_FOLLOWED,
                          SAMPLE, SKILLS, TASK_STEP, VERDICT)
 from .word_leech import RECENT_WINDOW, LeechReason
 from .word_lists import Failing, WordsGoing, word_records, words_going
 from .word_schedule import DueWord
 
 EVIDENCE_DAYS: Final[int] = RECENT_DAYS     # the kernel's window for the answers: one read serves both
-WORKED: Final[Tuple[str, ...]] = (VERDICT, CAN_DO_ATTEMPT, TASK_STEP, CHECK_TASK, ERROR, SAMPLE)
+WORKED: Final[Tuple[str, ...]] = (VERDICT, CAN_DO_ATTEMPT, TASK_STEP, CHECK_TASK, ERROR, SAMPLE, NOT_FOLLOWED)
 
 
 def _labels_of(line: Mapping[str, Any]) -> Tuple[str, ...]:
@@ -281,10 +281,12 @@ def forms(facts: Facts) -> str:
 def last_call(facts: Facts, evidence: Iterable[EvidenceRecord]) -> Optional[EvidenceRecord]:
     """The newest evidence of the call reviewed last: only a review quotes a file, so the file is the call. A call need
     not leave a sample of speech, so its `call_result` alone does not tell. A call that is not read yet (`call_unread.py`) is
-    none, whatever a try that failed left of it."""
+    none, whatever a try that failed left of it; nor do the places code marked as not followed show a review, since a call is
+    read for them before it (`call_marks.py`)."""
     unread = {c.file for c in unread_calls(facts)}
     own = (facts.latest_evidence.get(kind) for kind in (CALL_RESULT, CALL_TASK, CALL_PACE))
-    return max((e for e in (*own, *evidence) if e is not None and e.source.file and e.source.file not in unread), key=lambda e: e.envelope.at, default=None)
+    return max((e for e in (*own, *evidence) if e is not None and e.source.file and e.source.file not in unread
+                and e.evidence_kind != NOT_FOLLOWED), key=lambda e: e.envelope.at, default=None)
 
 
 def call_reviewed(facts: Facts) -> str:

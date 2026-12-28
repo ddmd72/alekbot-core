@@ -12,7 +12,9 @@ call's sheet or its task, when it had one, and, in the file of a call that was g
   (`call_course.py` says which calls get another). The review judges against it and not against what the course has
   reached by then, so a line taught in the chat between the call and its review never puts another task in its place. The
   part is read only where code writes it, as the last of the file or right before the words, in its own exact form. Nothing
-  said in one turn can form it, and nothing said earlier in the call is read for it.
+  said in one turn can form it, and nothing said earlier in the call is read for it. The text stands there as one JSON string on
+  one line, its own line breaks escaped, so a task in steps (`call_steps.py`) comes back as it was; a file from before has them
+  as spaces, and reads as it always did.
 - **The call's sheet** (`OpenedSheet`), of a call that played a lesson's: with the lesson's key, by which its review finds the
   lesson whatever the day, and the plan line. Its part stands before the task's place, in its own exact form too. It is
   written for the review alone; the copy of the call that the learner's channel holds goes without it, since it tells the
@@ -50,7 +52,7 @@ from .call_talk import CALL_MAX
 from .lesson_sheet import OpenedSheet, sheet_of, sheet_text
 from .tutor_call_review_texts import MUST_SAY_HEADING, SHEET_HEADING, TASK_HEADING, above
 
-TASK_MAX: Final[int] = CALL_MAX         # a task is at most what a plan line's `call` part holds
+TASK_MAX: Final[int] = CALL_MAX         # what code puts together itself; a text the coach wrote for a call has a limit of its own
 TASK_FIELD: Final[str] = "task"
 SHEET_OPENED: Final[str] = "sheet"
 _RULE = "\n---\n"
@@ -138,7 +140,7 @@ def with_task(text: str, task: Optional[CallTask]) -> str:
         return text
     held = task.line
     of = line_words(held) if held is not None else _PRACTICE_LINE if task.practice else _NO_LINE
-    part = [f"- {of}: {json.dumps(' '.join(task.text.split()), ensure_ascii=False)}"]
+    part = [f"- {of}: {json.dumps(task.text, ensure_ascii=False)}"]
     if task.measure is not None:
         part.append(f"- a measure, {task.measure.value}: {json.dumps(list(task.checks), ensure_ascii=False)}")
     return "\n".join([text.rstrip("\n"), "", "---", "", TASK_HEADING, "", *part]) + "\n"

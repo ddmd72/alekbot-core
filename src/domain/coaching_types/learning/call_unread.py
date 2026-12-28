@@ -55,14 +55,14 @@ from typing import Dict, Final, Iterable, List, Optional, Tuple
 from ...coaching.api import RECENT_DAYS, EvidenceRecord, Facts, RunKind, SittingLine, SummarySection
 from .boxes import LESSON
 from .kept_call import line_from
-from .vocabulary import CALL_PACE, CALL_RESULT, CALL_UNREAD
+from .vocabulary import CALL_PACE, CALL_RESULT, CALL_UNREAD, NOT_FOLLOWED
 
 UNREAD_BUDGET: Final[int] = 1500
 GIVEN_UP, READ = "given_up", "read"
 _CHAT = RunKind.CHAT.value          # the kernel's run kind, as `render` receives it
 _REVIEW = RunKind.CALL_REVIEW.value
 _NAMED: Final[int] = 3              # the calls named, the newest ones; the others are a count
-_BY_CODE: Final = (CALL_UNREAD, CALL_PACE)          # evidence of a call's file that no review wrote
+_BY_CODE: Final = (CALL_UNREAD, CALL_PACE, NOT_FOLLOWED)          # evidence of a call's file that no review wrote
 
 
 @dataclass(frozen=True)
@@ -125,6 +125,13 @@ def _left(facts: Facts, call: CallMark) -> Optional[int]:
     return sum(1 for kind, found in extra.evidence.items() if kind not in _BY_CODE for e in found if e.source.file == call.file)
 
 
+def _marked(facts: Facts, call: CallMark) -> str:
+    """The places of it the learner did not follow, which a reading of the call may have left before its review."""
+    extra = facts.standing.extra if facts.standing is not None else None
+    places = sum(1 for e in extra.evidence.get(NOT_FOLLOWED, ()) if e.source.file == call.file) if extra is not None else 0
+    return f", beside {places} place{'' if places == 1 else 's'} code marked where they did not follow Lelik" if places else ""
+
+
 def _later_read(facts: Facts, call: CallMark) -> bool:
     read = facts.latest_evidence.get(CALL_RESULT)
     return read is not None and read.envelope.on > call.on and read.envelope.at > call.at
@@ -159,7 +166,7 @@ def _row(facts: Facts, call: CallMark) -> str:
     on, held = call.on.isoformat(), _held_for(facts, call)
     if _later_read(facts, call):
         return f"- Not read either, though a later call was: that of {on}{held}; {_again(facts, call)}."
-    return (f"- The call of {on} was not read to its end{held}: no try of its review came through; {_on_record(_left(facts, call))}; "
+    return (f"- The call of {on} was not read to its end{held}: no try of its review came through; {_on_record(_left(facts, call))}{_marked(facts, call)}; "
             f"{_again(facts, call)}.")
 
 

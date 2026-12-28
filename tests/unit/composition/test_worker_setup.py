@@ -54,7 +54,9 @@ _TASK_TYPES = {"execute_reminder", "video_generation_polling", "deep_research_fa
                # COACHING_PLATFORM_RFC §5.4.9: and the look that gives a client the text a closed sitting keeps
                "coaching_kept_text",
                # COACHING_PLATFORM_RFC §5.7 (hook 10): and the reading of a folded talk
-               "coaching_talk_read"}
+               "coaching_talk_read",
+               # COACHING_PLATFORM_RFC §5.6.2: and the reading of a course's sent call before its review
+               "coaching_call_read"}
 
 
 class _Factory:

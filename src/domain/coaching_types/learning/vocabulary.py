@@ -10,7 +10,7 @@ Public interface:
     PACKAGE, LEVEL, LEVEL_CERTIFIED, STAGE, ITEM_LABEL, CAN_DO, HOMEWORK, LANGUAGE, FIRST_LANGUAGE, LESSON_LENGTH,
     RETURN_PACE, GAP_ANSWER
     SAMPLE, VERDICT, CAN_DO_ATTEMPT, TASK_STEP, CHECK_TASK, ERROR, HOMEWORK_DONE, CALL_RESULT, CALL_TASK (TASK_DONE,
-    TASK_PARTLY), CALL_PACE, CALL_UNREAD, SENT_CALL_ORIGIN
+    TASK_PARTLY), CALL_PACE, CALL_UNREAD, NOT_FOLLOWED, SENT_CALL_ORIGIN
     SKILLS                                       the four skills, the parts of `learning:level`
     LATER_SKILLS, ASKED_SKILLS                   those the course leaves for later, and those it asks for
     learning_vocabulary(data) -> Vocabulary      ValueError naming what does not fit
@@ -50,6 +50,7 @@ CALL_TASK: Final[str] = "learning:call_task"
 TASK_DONE, TASK_PARTLY = "done", "partly"                # its `outcome`: held to its end, or broken off
 CALL_PACE: Final[str] = "learning:call_pace"
 CALL_UNREAD: Final[str] = "learning:call_unread"
+NOT_FOLLOWED: Final[str] = "learning:not_followed"      # written before the review of its call: it shows no review
 
 SENT_CALL_ORIGIN: Final[str] = "learning:sent_call"     # the sent-call box's id too: one meaning, a call sent here
 SKILLS: Final[Tuple[str, ...]] = ("listening", "reading", "speaking", "writing")
