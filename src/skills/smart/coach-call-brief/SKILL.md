@@ -111,9 +111,9 @@ In the intake the call is there to find out what they can do alone that you do n
 to its end but a row of steps, since a level rests on several different things tried and not on one.
 
 - **Three people one after another**, with nothing to do with each other: the person, the matter and what is done change
-  each time, such as telling, giving a reason, settling something. Each has a heading that says both sides: who Lelik is
-  and what that person wants, who the learner is to him and what they come for, and the facts. The learner sees no list:
-  what stands on neither side of the heading, nobody tells them.
+  each time, such as telling, giving a reason, settling something. Each has a heading with both sides: who Lelik is,
+  what that person wants and alone knows; then who the learner is to him, what they do there, and the facts they know.
+  Lelik tells them that side first: every fact they need, not the answer.
 - **Under each, one to three steps, five or six in all.** A step asks one thing. It says what Lelik asks or tells; **to
   hear**, what shows that it came, which only somebody who understood can say, so never a yes or a word said back; **not
   followed**, the same question in fewer, easier words, ready to say; **comes easily**, what he asks then, a little harder,

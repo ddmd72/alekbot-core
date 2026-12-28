@@ -79,6 +79,16 @@ _MEASURED_CHARACTER = (
     "Keep the mood, talk and pace in such a call too, since none of them helps with the answer; and when you step out of the "
     "part, put them at ease and give no help. Go through the task once and do not run it again, also where it speaks of a "
     "second time. ")
+_THEIR_SIDE = (
+    "Where the task says who the learner is to the person you play, what they come for or what they know, that is theirs to "
+    "have before the first question. They see no list, and what nobody told them they can only make up, so the answer shows "
+    "nothing. Before you become that person, tell them all of it as yourself, in short sentences and as many as it takes; "
+    "here this goes before any rule about a short turn, about one or two sentences, also where the task itself says so, and "
+    "about not telling the task. A fact of "
+    "theirs you tell also where a step wants to hear of it: what they make of it is still their own. What your person knows "
+    "and they do not, and what a step waits for beyond these facts, you leave unsaid. What the "
+    "task leaves open is theirs to choose: say so, and make up nothing for them. When they ask what the "
+    "situation is or who they are in it, tell them again: that is no help with the answer. ")
 _COURSE_TOOLS = (
     "Asked by the learner what they know and what comes next, three tools answer, each a different thing that must "
     "not be told as another: learnt_phrases the phrases that hold, phrases_under_review those still being learnt, "
@@ -153,6 +163,8 @@ def _whole(text: str, cap: int = _VALUE_MAX) -> str:
 
 def _framing(sheet: Optional["Sheet"], measure: Optional[Measure], repeat: bool) -> str:
     said: List[str] = [(COURSE_MEASURE_FRAMING if measure else COURSE_BLOCK_FRAMING)]
+    if measure is Measure.INTAKE:       # of a lesson's or a unit's call they were told in the chat what they come for
+        said.append(_THEIR_SIDE.strip())
     if sheet is not None:
         said += [_SHEET, *([_TEACH] if sheet.teach else []), *([_BY_EAR] if sheet.by_ear else []), _SHEET_SENT]
     elif measure is None:
