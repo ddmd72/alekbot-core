@@ -232,12 +232,21 @@ on every call adds nothing to the owner's memory.
 - **How the client learns it.** The server decides, the clients only obey: when the setting is on and the mode is
   plain Lelik or interpreter, the main service marks the call's ticket, and the relay then offers a new control feature `geo_start`
   in `welcome` (VOICE_CALL_CONTROL_CHANNEL_RFC §4.2: a new capability is a new feature, never a changed meaning of
-  `geo`). Only the app (§5.5) obeys it, by sending one `geo_start` frame (the fields of `geo`) on the first `welcome`
+  `geo`). Only the app (§5.5) obeys it, by sending one `geo_start` frame (the fields of `geo`) on a `welcome`
   that offers it. The web call page never sends it (owner, 2026-12-11: it would add a location permission prompt at
   every call, and the page has its Share my location button), so the start route marks the ticket and answers
   `send_location_at_start` only for a session whose client is `app`; a web session, or a missing session record,
   gets neither. A client cannot make Lelik believe in a setting that is off, and an older relay never offers the feature. A refused or
   failed position sends nothing and shows the usual geo state; the call goes on.
+- **When the client asks the phone** (amended 2026-12-28). iOS gives a position only while the app is on the screen,
+  and a call on a weak link can go live late, when the phone may already be locked. So the app
+  asks for the position as soon as the start answer says `send_location_at_start`, keeps it for this call only, and
+  sends it on the `welcome` that offers `geo_start`. While the relay has not answered for one, it asks again when the
+  call goes live and each time the app returns to the screen; `not_ready` and a lost socket leave the share owed, any
+  other answer, one to a `geo` too, settles it.
+- **What the server hears.** Each attempt made once the call is live is one `client-report` with the stage `geo_start`: `geo_outcome` (`sent`,
+  `denied`, `unavailable`, `send_failed`), `geo_attempt` and `app_active`; never a position. It is one log line, so a
+  missing position can be explained.
 - **The note.** A new `GeoSource` value for the automatic share, with its own `source_phrase`, so Lelik reads it
   truthfully: the position was sent automatically at the start of the call by the caller's own setting; it is
   background for the conversation, to use when what the caller says makes it relevant, not a topic they raised. It is

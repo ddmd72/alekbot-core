@@ -69,6 +69,9 @@ _CLIENT_REPORT_KEYS = frozenset({
     "route", "ok", "err", "outs",
     "dtls_cipher", "srtp_cipher", "tls_version",     # the call's negotiated DTLS / SRTP protection (getStats transport)
 })
+# Reports only the phone app makes, each stage with its own keys: how an attempt to send the position at call start
+# ended (NATIVE_CALL_APP_RFC §5.6). Never a position.
+_APP_REPORT_KEYS = {"geo_start": frozenset({"geo_outcome", "geo_attempt", "app_active"})}
 _CLIENT_REPORT_MAX_BYTES = 4096
 _CLIENT_REPORT_STR_MAX = 40
 _CLIENT_REPORT_UA_MAX = 120
@@ -541,13 +544,16 @@ def create_voice_web_call_blueprint(cabinet_sessions, call_setup, media_room, ep
             return jsonify({"error": "too large"}), 413
         body = await request.get_json(silent=True)
         stage = body.get("stage") if isinstance(body, dict) else None
-        if stage not in _CLIENT_REPORT_STAGES:
+        if not isinstance(stage, str):
+            return jsonify({"error": "bad stage"}), 400
+        keys = _CLIENT_REPORT_KEYS if stage in _CLIENT_REPORT_STAGES else _APP_REPORT_KEYS.get(stage)
+        if keys is None:
             return jsonify({"error": "bad stage"}), 400
         data = body.get("data")
         pairs = []
         for key in sorted(data if isinstance(data, dict) else {}):
             value = data[key]
-            if key not in _CLIENT_REPORT_KEYS:
+            if key not in keys:
                 continue
             if isinstance(value, float):
                 value = round(value, 3)
