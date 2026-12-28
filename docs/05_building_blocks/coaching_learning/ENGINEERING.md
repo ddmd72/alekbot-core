@@ -437,7 +437,9 @@ the project has a programme; before that a call, its file and its review are wha
   final task. In the block it is a field `measure` beside `task`, the task opens with the words that this call is to
   hear how the learner speaks, and the framing says why no help is given; the block of any other call is as it was. A
   question not followed is said again in simpler words (the step's, when it gives some), then once in easier words of
-  Lelik's own, and never translated, whatever the learner's wishes about their own language. The
+  Lelik's own, and never translated, whatever the learner's wishes about their own language. In the intake's the framing
+  also has Lelik tell the learner their whole side of a scene before he plays it, and again when asked
+  (`tutor_call_block._THEIR_SIDE`), and the review judges by what he really told them. The
   review's header then names the text the chat judges the same sample by (`coach-intake`, `coach-block-check`,
   `coach-unit-end`), for its scale alone: the step's decision stays with the coach. A call of the intake is judged as a whole
   in the note of its sample; the can-dos of its task are recorded beside it, for the lessons, and no phrase is kept from it.

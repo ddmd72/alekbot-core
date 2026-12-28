@@ -1534,7 +1534,8 @@ subscribes to known attributes.
 - **The task of an intake's call** is the coach's: one text in steps (`call_steps`, written by the op `lesson` in a
   meeting of the intake, form in `coach-call-brief`), kept on the meeting's record. The call plays the one written last
   in the intake, and only with none the fixed tasks of the code. A measuring call says a question again in simpler
-  words and never translates it.
+  words and never translates it. Before each scene of the intake's call Lelik tells the learner their side of it whole,
+  and the review holds no fact against them that he left out.
 - **A sent call is read whole before its review** (the task `coaching_call_read`, on unless `COACHING_TALK_READ` is
   off): a model on the project's own setting marks every answer of the learner's, code writes `learning:not_followed`
   for each one not followed, and the review gets the marks as one reader's opinion. A failed reading lets the review go
