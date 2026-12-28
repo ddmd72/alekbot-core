@@ -1,6 +1,6 @@
 """The `coaching_call_read` `/worker` task: a sent call of a course read whole before its review (COACHING_PLATFORM_RFC §5.6.2).
 
-`TutorCallService.send_call` queues it in place of the review (`queue_call_read`, body `{user_id, slug, path, attempt}`, and `left`). A
+`TutorCallService.send_call` queues it in place of the review (`queue_call_read`, body `{user_id, slug, path, attempt, left}`). A
 model marks each of the learner's answers (`domain/coaching_types/learning/call_marks.py`), code writes a record for each
 one they did not follow, and then the task queues `tutor_call_review` with all the marks in its body, so the review has them
 beside the call's text.
@@ -8,7 +8,7 @@ beside the call's text.
 **A call of the intake is read for its bricks too** (`call_bricks.py`): what the learner's words show of each form and phrase in
 speaking. It goes on beside the marks, inside the same bound, so the map holds it before the review can end the intake. Neither
 reading costs the other anything, nor the review: what came is written, and what did not is all that the next try does (`left` in the
-body: the word `marks`, the word `bricks` for all of them, or their ids; with no `left` a try does everything).
+body: the word `marks`, the word `bricks` for all of them, or their ids; with nothing in `left` a try does everything).
 
 **The review is never lost, never waits long and never runs twice.** The learner waits for its answer, so the first reading is
 bounded to a few minutes (`COACHING_CALL_READER`), and whatever goes wrong with it, the review is queued all the same, without
@@ -78,7 +78,7 @@ async def queue_call_read(queue: Union["TaskDispatchService", TaskQueue], user_i
                           attempt: int = 1, delay_s: int = 0, left: Sequence[str] = ()) -> None:
     """Named by the call and the try, so a repeated enqueue makes no second one."""
     await queue.enqueue_worker_task(
-        "coaching_call_read", {"user_id": user_id, "slug": slug, "path": path, "attempt": attempt, **({"left": list(left)} if left else {})},
+        "coaching_call_read", {"user_id": user_id, "slug": slug, "path": path, "attempt": attempt, "left": list(left)},
         delay_seconds=delay_s, deadline_seconds=CALL_READ_DEADLINE_S, dedup_key=f"{CALL_READ_TASK}:{user_id}:{path}:{attempt}")
 
 
