@@ -75,7 +75,7 @@ sittings a type names: the fold has the project's files to keep and is not asked
 - **Rejected:** the reading inside the fold (minutes before the cut, and its failure would hold the fold); the talk in the task's
   payload (a private copy in a queue); a Firestore expiry on the turns (a long turn's text lies in documents below it, which an
   expiry leaves).
-- **Lessons, behind the switch** (`COACHING_TALK_READ=lessons`, which the deploy sets; unset, only the assessment meetings are read). An ordinary lesson can be
+- **Lessons, behind the switch** (`COACHING_TALK_READ=lessons`, the default on Cloud Run; elsewhere, unset, only the assessment meetings are read). An ordinary lesson can be
   read the same way. Three would then judge the same words, the tutor in the lesson, the fold and the reading, and the last to write
   would win. So while it holds the reading is the only writer of how a form or a phrase stands in writing; the other two go on recording the answers
   and mistakes it counts from, and are told why. The fold leaves it only what that very reading will be asked about, so that
