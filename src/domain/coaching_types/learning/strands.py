@@ -67,6 +67,7 @@ from ...coaching.api import (RECENT_DAYS, EvidenceRecord, Facts, KeptState, Page
                               SittingLine, SittingRecord, ValueRecord, owes_alone)
 from .boxes import LESSON_BOX
 from .brick_label import CORNER
+from .call_evidence import before_review
 from .call_unread import unread_calls
 from .card_facts import away, held, times, undecided, whole
 from .homework_kept import answers, goes_by_itself, has_homework, kept_homework, owes_its_call, sets_homework
@@ -281,12 +282,12 @@ def forms(facts: Facts) -> str:
 def last_call(facts: Facts, evidence: Iterable[EvidenceRecord]) -> Optional[EvidenceRecord]:
     """The newest evidence of the call reviewed last: only a review quotes a file, so the file is the call. A call need
     not leave a sample of speech, so its `call_result` alone does not tell. A call that is not read yet (`call_unread.py`) is
-    none, whatever a try that failed left of it; nor do the places code marked as not followed show a review, since a call is
-    read for them before it (`call_marks.py`)."""
+    none, whatever a try that failed left of it; nor does what a reading of the call wrote before its review
+    (`call_evidence.before_review`)."""
     unread = {c.file for c in unread_calls(facts)}
     own = (facts.latest_evidence.get(kind) for kind in (CALL_RESULT, CALL_TASK, CALL_PACE))
     return max((e for e in (*own, *evidence) if e is not None and e.source.file and e.source.file not in unread
-                and e.evidence_kind != NOT_FOLLOWED), key=lambda e: e.envelope.at, default=None)
+                and not before_review(e)), key=lambda e: e.envelope.at, default=None)
 
 
 def call_reviewed(facts: Facts) -> str:

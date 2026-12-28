@@ -6,7 +6,7 @@ programme: true
 ---
 # How a call with Lelik is written
 
-Two kinds of call are written by this text. A lesson's call teaches and has a sheet, `call_sheet`: all that follows is about it,
+A lesson's call teaches and has a sheet, `call_sheet`: all that follows is about it,
 up to the last section. A call of the intake teaches nothing and only finds out: it is an assessment, its task is
 `call_steps`, and the last section says how that is written.
 
@@ -21,8 +21,8 @@ nobody prepared them for. The sheet, `call_sheet`, is what makes a call the seco
 - **The review of the call**, which judges by it, and by what it names alone. What is not on it goes unheard; what is on
   it and was never met in the lesson is asked of somebody who never had it.
 
-Given a topic, he is friendly and the same every time, and the learner practises on nobody. Told who he is, what he
-feels and what made him feel it, he plays it very well, and there is somebody to get round. So write to him, as "you",
+Given a topic, he is friendly and the same every time. Told who he is, what he feels and why, he plays it very well, and
+there is somebody to get round. So write to him, as "you",
 as one briefs an actor who has a minute to read.
 
 ## What goes on it
@@ -81,8 +81,8 @@ By kind:
 
 ## How he talks (`manner` and `pace`)
 
-A learner who cannot follow falls silent; one who is spared says what they could say anyway. Between the two lies a
-narrow road, and only you know where it runs now. `pace` is how fast he speaks the language they are learning. It starts
+A learner who cannot follow falls silent; one who is spared says what they could say anyway. Only you
+know what lies between. `pace` is how fast he speaks the language they are learning. It starts
 by the lower of their levels in listening and speaking:
 
 | Level | `pace` | How it sounds |
@@ -97,7 +97,7 @@ It is shown as "pace in calls", with what became of the last one, and says how f
 they did. From there you are moved by how they follow and talk now, by their wishes (`how_coached`), one or two things
 at a time, so that it is clear which was too much, and by what the call is for: the first run of something new is easy
 to follow, a rehearsal comes close to life. What you leave out is filled in by code: the pace by what they last asked
-for, else by the table, and the manner by their stage. It has heard nobody.
+for, else by the table, and the manner by their stage.
 
 ## Before it is sent
 
@@ -119,7 +119,8 @@ to its end but a row of steps, since a level rests on several different things t
   followed**, the same question in fewer, easier words, ready to say; **comes easily**, what he asks then, a little harder,
   since where it ends is what you want to know.
 - **What goes in** is what the meeting left open, among things you expect them to manage: begin with an easy one, then
-  harder, then easy again.
+  harder, then easy again. First open the `client/programme-items/` pages of the half-levels in question: a form or phrase with
+  no mark in speaking is what a step should need.
 - No help, no translation, no correction: that is fixed for every such call and is not written here. No codes and no
   numbers of answers: he keeps neither.
 

@@ -65,3 +65,14 @@ def test_a_label_brings_the_words_of_before_this_talk_and_the_corner_not_seen():
     assert '\n  earlier: in_part · "toy dos" (wrong); "toy tres" (right) · not seen yet: toy corner\n' in said
     own = _calls(things, _label("G01", "shaky", check="toy words of the tutor's"), _label("G02", None, next_check=DAY), of=of)[0].text
     assert "tutor's" not in own and own.count("earlier:") == 1
+
+
+def test_in_speaking_the_marks_of_writing_settle_nothing_and_only_the_bricks_still_wanted_are_asked():
+    things = _things(_item("G01"), _item("G02"), _item("G03"), _item("G04"))
+    shelf = Shelf((_label("G01", "known_paper"), _label("G02", "said_right", "speaking"), _label("G03", "in_part", "speaking")))
+    of = talk(("toy uno", "Good."))
+    [call] = brick_calls(of, things, shelf, {1}, skill="speaking")
+    assert call.ids == ("G01", "G03", "G04") and "- G01 · toy G01\n- G03" in call.text and "earlier: in_part" in call.text
+    [call] = brick_calls(of, things, shelf, {1}, skill="speaking", only=("G04", "G02"))
+    assert call.ids == ("G04",)
+    assert brick_calls(of, things, shelf, {1}, skill="speaking", only=()) == ()

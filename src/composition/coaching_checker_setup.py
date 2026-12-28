@@ -8,17 +8,20 @@ the task answers `/worker` soon after, and Cloud Run throttles the CPU then (rep
 The talk reader's call is built here the same way (`make_run_talk_reader`): one `CoachingTalkReaderAgent` per call,
 `process(talk_message(...))`, the log flushed before the answer or the failure goes back. So is the call reader's
 (`build_call_reader`): one `CoachingCallReaderAgent` per call, given Learning's instruction for it, its schema and its reader
-of an answer, which has to know how many answers the talk has."""
+of an answer, which has to know how many answers the talk has. The bricks of a call are read by the same agent
+(`build_call_bricks_reader`), with an instruction of their own and the talk reader's shape of an answer."""
 from functools import partial
 from typing import Any, Awaitable, Callable, Dict, Mapping, Optional, Sequence, Tuple
 
 from ..agents.coaching_call_reader_agent import CallReading, call_message
 from ..agents.coaching_plan_checker_agent import check_message
-from ..agents.coaching_talk_reader_agent import talk_message
+from ..agents.coaching_talk_reader_agent import RESPONSE_SCHEMA as BRICKS_SCHEMA
+from ..agents.coaching_talk_reader_agent import read_talk_answer, talk_message
 from ..domain.agent import AgentResponse, AgentStatus
 from ..domain.coaching.check_run import CheckFinding
 from ..domain.coaching.checker_answer import RESPONSE_SCHEMA, read_checker_answer
 from ..domain.coaching.extension.fold import TalkRequest
+from ..domain.coaching_types.learning.call_brick_texts import call_brick_instruction
 from ..domain.coaching_types.learning.call_marks import Mark, read_marks
 from ..domain.coaching_types.learning.call_reading_texts import RESPONSE_SCHEMA as CALL_READING_SCHEMA
 from ..domain.coaching_types.learning.call_reading_texts import call_reading_instruction
@@ -27,6 +30,7 @@ from ..domain.project import Project, ProjectExecutionSetting
 from ..ports.prompt_content_store import PromptContentStore
 from ..services.coaching.plan_check_task import CheckerUnavailable, PlanChecker, ReadText, RunChecker
 from ..services.coaching.talk_read_task import AskModel
+from ..services.coaching_types.learning.call_bricks import AskBricks
 from ..services.coaching_types.learning.call_read_task import AskMarks
 from ..services.coaching_types.learning.fold_writes import READER_BRICKS, READER_LANGUAGE, READER_NOTE
 from ..services.skill_file_resolver import SkillFileResolver
@@ -95,24 +99,41 @@ def build_talk_reader(factory: Any, prompt_log: Optional[PromptContentStore] = N
 
 
 def build_call_reader(factory: Any, prompt_log: Optional[PromptContentStore] = None) -> AskMarks:
-    """The reading of one call with the voice partner: a failed response raises `TalkReaderUnavailable` with its error; a build
-    failure raises."""
+    """The reading of one call with the voice partner (`_call_read`)."""
 
     async def ask(account_id: str, project: Project, talk: str, language: str, count: int,
                   in_a_hurry: bool) -> Tuple[Mark, ...]:
-        agent = await factory.build_coaching_call_reader_agent(project.user_id, CallReading(
+        marks: Tuple[Mark, ...] = await _call_read(factory, prompt_log, account_id, project, talk, CallReading(
             call_reading_instruction(language), partial(read_marks, count=count), CALL_READING_SCHEMA, in_a_hurry))
-        try:
-            response: AgentResponse = await agent.process(call_message(
-                project.user_id, account_id, project.slug, project.execution, talk, project.template))
-        finally:
-            await _flush(prompt_log, "CoachingCallRead")
-        if response.status is not AgentStatus.SUCCESS:
-            raise TalkReaderUnavailable(str(response.error))
-        marks: Tuple[Mark, ...] = response.result
         return marks
 
     return ask
+
+
+def build_call_bricks_reader(factory: Any, prompt_log: Optional[PromptContentStore] = None) -> AskBricks:
+    """One request of a call of the intake for its bricks (`_call_read`)."""
+
+    async def ask(account_id: str, project: Project, text: str, language: str, in_a_hurry: bool) -> Mapping[str, Any]:
+        answer: Mapping[str, Any] = await _call_read(factory, prompt_log, account_id, project, text, CallReading(
+            call_brick_instruction(language), read_talk_answer, BRICKS_SCHEMA, in_a_hurry))
+        return answer
+
+    return ask
+
+
+async def _call_read(factory: Any, prompt_log: Optional[PromptContentStore], account_id: str, project: Project, text: str,
+                     reading: CallReading) -> Any:
+    """What the reading's own reader of an answer returned: a failed response raises `TalkReaderUnavailable` with its error; a
+    build failure raises."""
+    agent = await factory.build_coaching_call_reader_agent(project.user_id, reading)
+    try:
+        response: AgentResponse = await agent.process(call_message(
+            project.user_id, account_id, project.slug, project.execution, text, project.template))
+    finally:
+        await _flush(prompt_log, "CoachingCallRead")
+    if response.status is not AgentStatus.SUCCESS:
+        raise TalkReaderUnavailable(str(response.error))
+    return response.result
 
 
 async def _flush(prompt_log: Optional[PromptContentStore], tag: str = "CoachingPlanCheck") -> None:

@@ -81,14 +81,14 @@ _CHAT, _CALL_REVIEW, _DAY = RunKind.CHAT.value, RunKind.CALL_REVIEW.value, RunKi
 _NOW: Final[str] = "the course now:"
 MARKS_ALONE: Final[str] = (
     "MARKS: how each form and phrase of the course (G and F ids) stands in writing is counted after the sitting from what the "
-    "learner wrote, by a reading that goes through the whole talk.")
-_NO_LABEL: Final[str] = "So write no `learning:item_label` for one in writing"
+    "learner wrote, by a reading that goes through the whole talk; in speaking, from the text of a sent call of the intake.")
+_NO_LABEL: Final[str] = "So write no `learning:item_label` for one in writing or from such a call"
 _CONTRADICTS: Final[str] = "a second judge of the same words would only contradict it."
 MARKS: Final[str] = (
     f"{MARKS_ALONE} {_NO_LABEL}, also where a step's text asks for it: {_CONTRADICTS} The reading also sets the day on which what "
     "was missed in a lesson is checked again; where a text asks for its place on a later line, give it all the same. What the count needs from you is every "
-    "answer and mistake recorded with its item. Labels of other skills, and of spelling and sounds, stay yours, and so does "
-    "excusing an item.")
+    "answer and mistake recorded with its item. A label in speaking is counted anew after a lesson's call. A first one from there, "
+    "labels of other skills, and of spelling and sounds, stay yours, and so does excusing an item. To the learner `in_part` is \"one side shown\".")
 MARKS_PLANNING: Final[str] = f"{MARKS_ALONE} {_NO_LABEL}, except to excuse it: {_CONTRADICTS}"
 MARKS_BUDGET: Final[int] = 900
 _PLANNING = RunKind.PLANNING.value          # decides what comes next as a chat does, and reads the same

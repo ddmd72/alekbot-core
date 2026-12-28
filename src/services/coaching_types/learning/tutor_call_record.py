@@ -34,7 +34,7 @@ from typing import Any, Awaitable, Callable, Dict, Mapping, Optional, Protocol, 
 from ....domain.call_text_markdown import call_project_file_day, call_project_file_start
 from ....domain.code_signal import cut_at_word
 from ....domain.coaching.api import CoachingRun, EvidenceRecord, SittingLine, WriteAnswer
-from ....domain.coaching_types.learning.call_evidence import HeldPiece
+from ....domain.coaching_types.learning.call_evidence import HeldPiece, before_review
 from ....domain.coaching_types.learning.call_marks import ASKED_MAX, Mark, answers_of
 from ....domain.coaching_types.learning.call_pace import PaceTold
 from ....domain.coaching_types.learning.call_unread import GIVEN_UP, READ, CallMark, newest_mark
@@ -45,7 +45,6 @@ from ....domain.coaching_types.learning.vocabulary import CALL_PACE, CALL_UNREAD
 _BY_CODE, _STEP = "code", "sitting"                # the kernel's actor of what code writes; the step a call's evidence is of
 _WHY = "the review of this call failed, so what was said in it may not be on record"
 _WHY_READ = "the call was read after all, by a later try of its review"
-_NOT_BY_A_REVIEW = (CALL_UNREAD, NOT_FOLLOWED)
 _NOT_FOLLOWED_WHY = "a reading of the whole call marked that the learner did not follow here"
 _PACE_WHY = "how fast Lelik spoke, as the voice side counted it"
 
@@ -91,7 +90,7 @@ class TutorCallRecord:
                         day: Optional[date]) -> Tuple[Tuple[HeldPiece, ...], Optional[CallMark]]:
         found = (await self._evidence_since(user_id, slug, day or date.min)).records
         return (tuple(HeldPiece(e.evidence_kind, e.fields, e.answer_text) for e in found
-                      if e.source.file == path and e.evidence_kind not in _NOT_BY_A_REVIEW), newest_mark(found, path))
+                      if e.source.file == path and e.evidence_kind != CALL_UNREAD and not before_review(e)), newest_mark(found, path))
 
     async def mark(self, user_id: str, slug: str, zone: str, path: str, lines: str, day: Optional[date],
                    line: Optional[SittingLine] = None, until: Optional[date] = None, outcome: str = "",

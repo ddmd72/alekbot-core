@@ -17,7 +17,7 @@ the talk's first turn, and on a day of two folds the one that matters is the fol
 Public interface:
     ArchiveText                         (user id, workspace path) -> the file's text, or None
     MAX_FOLDS_BACK
-    earlier_words(read, user_id, slug, generation, talk, stored, first, zone, cutoff, now, folded) -> (turns, since)
+    earlier_words(read, user_id, slug, generation, talk, stored, first, zone, cutoff, now, folded, folds_back) -> (turns, since)
 """
 from __future__ import annotations
 
@@ -66,11 +66,12 @@ def _turn(lines: List[ArchiveTurn]) -> FoldTurn:
 
 async def earlier_words(read: ArchiveText, user_id: str, slug: str, generation: int, talk: Tuple[FoldTurn, ...],
                         stored: Collection[int], first: datetime, zone: str, cutoff: int,
-                        now: datetime, folded: Optional[datetime] = None) -> Tuple[Tuple[FoldTurn, ...], Optional[datetime]]:
+                        now: datetime, folded: Optional[datetime] = None,
+                        folds_back: int = MAX_FOLDS_BACK) -> Tuple[Tuple[FoldTurn, ...], Optional[datetime]]:
     """The turns missing from `talk` since the start of the client day of `first`, its earliest turn that is to be read, and
     `FoldMoment.since`: an instant of the last day whose beginning is not seen, None when the project began on that day. `stored`: the
     numbers at hand, those of other members' messages too, which are no turns of a talk. `generation`: the last one folded;
-    `folded`: when the one before it was, None when there was none."""
+    `folded`: when the one before it was, None when there was none. `folds_back`: how many archives are looked in at most."""
     day: date = client_day(first, zone, cutoff)
     found: Dict[int, FoldTurn] = {}
     days = {turn.number: turn.at for turn in talk}
@@ -88,7 +89,7 @@ async def earlier_words(read: ArchiveText, user_id: str, slug: str, generation: 
         lowest = reached()
         return lowest <= 1 or lowest in days and client_day(days[lowest], zone, cutoff) < day
 
-    for back in range(generation, max(-1, generation - MAX_FOLDS_BACK), -1):
+    for back in range(generation, max(-1, generation - folds_back), -1):
         if whole():
             break
         try:

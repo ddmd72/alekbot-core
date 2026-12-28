@@ -133,7 +133,7 @@ async def test_a_reading_that_fails_lets_the_review_run_at_once_without_marks_an
     assert await w.read() == ({"status": "not_read"}, 200)
     review, later = w.queue.tasks
     assert review == (REVIEW, FIRST, 0, f"{USER}:{PATH}")
-    assert later == (CALL_READ_TASK, {**FIRST, "attempt": 2}, READ_WAITS_S[0], f"{CALL_READ_TASK}:{USER}:{PATH}:2")
+    assert later == (CALL_READ_TASK, {**FIRST, "attempt": 2, "left": []}, READ_WAITS_S[0], f"{CALL_READ_TASK}:{USER}:{PATH}:2")
     w.queue.tasks.pop()
     await w.reviewed()
     header = w.runs.given[0]["turn_event"].header

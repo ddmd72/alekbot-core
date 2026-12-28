@@ -18,7 +18,8 @@ only what a language course has to say:
   packs teach (`CourseThings.ids`), since a lesson may take up what an earlier unit left open, and the learner's own words.
 - **What evidence may name** (`mistakes`, `items_of`, `mistakes_of`) takes in what the packs have retired: a course teaches from
   its own copy, in which the thing may still be taught, and an answer to it must be kept. No plan is asked to take it up.
-- **An item is called known** by a label `known_paper` or `known_use` of one skill (`LabelOf`). What went wrong with it is an
+- **An item is called known** by a label `known_paper`, `said_right` or `known_use` of one skill (`LabelOf`): the first two are whole
+  in writing and in speaking, by their own words alone, and settle nothing of each other; the last is the tutor's to give. What went wrong with it is an
   error or a verdict that names the item, or an error that names a typical mistake of it, in that skill or in none named:
   what was typed says nothing of the label of speaking, nor the other way round. So the cards count it too: an error of the
   mistake alone is a miss of its item (`card_facts.by_item`).
@@ -40,6 +41,7 @@ use the same words of the whole part, said by the tutor in the answer key `sitti
 
 Public interface:
     KNOWN, IN_PART                   the values of a label that say known, and the one that says known in part
+    WHOLE_IN                         which of the known ones says that an item is whole in a skill, for the two code counts
     LESSON_THINGS, LESSON_RULE       the declarations; `descriptor.py` completes the things with what the packs know
     SHEET, TUTOR                     the closers
     is_word(id), is_check(id) -> bool     whether an id is one of the learner's words, or a check task of a pack
@@ -190,7 +192,8 @@ class LabelOf:
         return fields.get("item") == item or bool(mistake) and self.things.mistaken_items(facts).get(str(mistake)) == item
 
 
-KNOWN: Final[Tuple[str, ...]] = ("known_paper", "known_use")
+KNOWN: Final[Tuple[str, ...]] = ("known_paper", "said_right", "known_use")
+WHOLE_IN: Final[Mapping[str, str]] = {"writing": "known_paper", "speaking": "said_right"}
 IN_PART: Final[str] = "in_part"            # used right, with a main corner not seen yet; below known, and no gap to fill
 LESSON_THINGS: Final[NamedThings] = NamedThings(
     line_fields=("items", "can_dos", "check_tasks"), evidence_fields=("item", "can_do", "task"),

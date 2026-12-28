@@ -5,6 +5,7 @@ from datetime import timedelta
 
 import pytest
 
+from src.domain.coaching_types.learning.fold_bricks import brick
 from src.domain.coaching_types.learning.fold_writes import ALREADY, KINDS, Observation, Refusal, judged
 from tests.support.fold_talk_kit import THINGS, evidence, item, row, talk
 from tests.support.learning_kit import DAY, word
@@ -81,3 +82,32 @@ def test_what_cannot_be_known_or_read_is_refused():
     assert _brick(of, "five six", "doubtful") is Refusal.FIELDS and _brick(of, "five six", item_="T9") is Refusal.UNKNOWN_ID
     spoken = replace(of, turns=(replace(of.turns[0], typed=False),))
     assert _brick(spoken, "five six", "wrong") is Refusal.NOT_TYPED
+
+
+@pytest.mark.parametrize("skill, right", [("writing", Refusal.STANDS), ("speaking", Observation)])
+def test_a_slip_with_no_id_leaves_a_right_brick_of_the_same_spoken_sentence(skill, right):
+    of = _with(_on("error", "one two three", skill=skill))
+    done = brick(item(of, 1, "brick", "one two three", item="T1", verdict="right"), (), THINGS, skill)
+    assert done is right if right is Refusal.STANDS else done.record["fields"] == {"item": "T1", "verdict": "right", "skill": "speaking"}
+    named = _with(_on("error", "one two three", skill=skill, item="T1"))
+    assert brick(item(named, 1, "brick", "one two three", item="T1", verdict="right"), (), THINGS, skill) is Refusal.STANDS
+
+
+@pytest.mark.parametrize("line, quote, spoken, written", [
+    ("What do you see in the toy box?", "What do you put on the green kite?", Observation, Refusal.SHOWN),       # a common start
+    ("You don't know the kite.", "I don't know its name.", Observation, Refusal.SHOWN),
+    ("I don't know.", "I don\u2019t see it.", Observation, Refusal.SHOWN),
+    ("It isn't a red kite.", "It isn't a blue lamp at all.", Observation, Refusal.SHOWN),       # a contraction is one word
+    ("Say: the green kite is up.", "The green kite is up", Refusal.SHOWN, Refusal.SHOWN),
+    ("Say: the green kite is up.", "The green kite is up now", Refusal.SHOWN, Refusal.SHOWN),
+    ("Say: the green kite is up.", "And my green kite is up on the old roof", Observation, Refusal.SHOWN)])
+def test_a_spoken_quote_is_refused_as_shown_only_when_nearly_all_of_it_stood_in_one_line(line, quote, spoken, written):
+    of = talk(("toy", line), (quote, "Good."))
+    for skill, done in (("speaking", spoken), ("writing", written)):
+        found = brick(item(of, 2, "brick", quote, item="T1", verdict="right"), (), THINGS, skill)
+        assert found is done if done is Refusal.SHOWN else isinstance(found, done)
+
+
+def test_what_they_had_said_before_lelik_repeated_it_is_theirs():
+    of = talk(("The green kite is up", "Yes, the green kite is up."), ("The green kite is up", "Good."))
+    assert isinstance(brick(item(of, 2, "brick", "The green kite is up", item="T1", verdict="right"), (), THINGS, "speaking"), Observation)

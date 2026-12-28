@@ -761,7 +761,10 @@ Held: plan_check's due on the agenda (P19, from the computed exit).
 - **The call reader** is the third (`src/agents/coaching_call_reader_agent.py`, built by `build_call_reader` in the same
   composition module): it marks a sent call of Learning before its review, takes its instruction and schema from the
   type and costs the project's kind `talk_read` ([coaching_learning](../coaching_learning/ENGINEERING.md), "How a call
-  of a course goes").
+  of a course goes"). The same agent reads the bricks of a call of the intake (`build_call_bricks_reader`), with an
+  instruction of its own and the talk reader's schema. What the client and the coach had written that day before a
+  call comes from `src/services/coaching/day_talk.py`, over the session and the fold archives; a day not seen from its
+  beginning raises `DayNotSeen`.
 - **With no registered type** nothing writes a `pending` record, so nothing is enqueued; a task that arrives
   answers `no_coaching_type` before any read or call.
 - **The model is the project's own** (the owner's decision of 2026-12-22, RFC §14 item 1): the task hands the agent the

@@ -82,7 +82,9 @@ sitting, it waits, or the coach gives it in the talk.
 
 In Learning the client also talks with a voice partner. For a call that finds out how they speak, the coach writes in
 steps what to ask. A call the client sends in is first read whole, to mark where the client did not follow the partner, and then
-reviewed; if that reading fails, the review goes ahead without it.
+reviewed; if that reading fails, the review goes ahead without it. The call that
+finds out how they speak is read in the same minutes for every form and phrase the client used, so the course's map shows what they can say beside
+what they can write, and less of it has to be shown again.
 
 The larger plans, the way to a goal and the next unit, take minutes to think through. Nobody waits for them: the reply goes
 out, and the coach makes the plan on its own right after, as it also answers what an independent check found in one; with

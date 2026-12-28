@@ -82,6 +82,20 @@ async def test_a_point_held_in_part_is_not_new_and_still_needs_a_place(begun):
     assert "u1 1 in 4" in await begun.map({"what": "toy one", "size": 4, "items": ["G01", "H01"]}, derived_from="plan-1")
 
 
+@pytest.mark.parametrize("speaking, asked", [
+    ("said_right", False), ("known_use", False), ("in_part", False), ("shaky", True), ("unknown", True)])
+async def test_a_point_whole_on_paper_needs_a_place_when_speech_showed_it_does_not_hold(begun, speaking, asked):
+    await begun.wrote("intake", _label("G01:writing", value="known_paper"), _label("G01:speaking", value=speaking))
+    said = await begun.map({"what": "toy one", "size": 4, "items": ["H01"]})
+    assert ("A1 grammar (1): G01" in said) is asked
+
+
+async def test_a_point_said_right_is_not_new_and_still_needs_a_place_for_writing(begun):
+    await begun.wrote("intake", _label("G01:speaking", value="said_right"))
+    assert "A1 grammar (1): G01" in await begun.map({"what": "toy one", "size": 4, "items": ["H01"]})
+    assert "u1 1 in 4" in await begun.map({"what": "toy one", "size": 4, "items": ["G01", "H01"]}, derived_from="plan-1")
+
+
 async def test_a_unit_plan_is_not_counted(begun):
     said = await begun.wrote("unit_plan", item("plan", kind="unit_plan", for_="u1", outline=[
         {"what": "toy line", "practice": "toy scene"}]))

@@ -363,6 +363,7 @@ value:learning:item_label.value assumed
 value:learning:item_label.value in_part
 value:learning:item_label.value known_paper
 value:learning:item_label.value known_use
+value:learning:item_label.value said_right
 value:learning:item_label.value shaky
 value:learning:item_label.value too_early
 value:learning:item_label.value unknown
