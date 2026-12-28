@@ -29,7 +29,8 @@ gap of one in writing that this is the fold's to fill (`_YOURS`). What the packs
 reading is asked about, nor about another skill.
 
 Beside the gaps stand what the record holds of the talk's days, each answer by its id, since the tutor's may be wrong too; how
-those items and all the known ones are held; and every course item up to the learner's level, or to
+those items and all the known ones are held (what a reading marked in a call is left out: it goes over every brick, and would push the tutor's
+out of the list); and every course item up to the learner's level, or to
 that of the highest item on record when it is higher (`index_level`), a short line each
 (`ITEM_WORDS` characters): for a pack of 180 items about five thousand tokens by estimate. An index by half-levels would lose the
 item a mistake is a case of, which is as a rule an old one.
@@ -46,6 +47,11 @@ Public interface:
     misses_since(talk, of, label) -> list of EvidenceRecord    the misses of what a label names that it could not count, the
                                                  newest last
     named_by(e, mistaken) -> set of str          the items an answer is counted under
+    same_place(e, other) -> bool                 whether both rest on the same words of one message or file: by the places the record
+                                                 keeps, else by the words alone
+    each_slip_once(evidence, mistaken) -> list of EvidenceRecord     without the later of two misses that are one slip of a call: over
+                                                 the same words of its file, of the same item. A reading of the call may mark what its
+                                                 review then records as a mistake; the record keeps both, a count takes one
     amend_text(talk, things, shelf) -> str       the block of the fold's request ("" for a talk without a word of theirs)
 """
 from __future__ import annotations
@@ -56,6 +62,8 @@ from typing import Any, Dict, Final, FrozenSet, Iterable, List, Mapping, Optiona
 
 from ...code_signal import cut_at_word, signal_value
 from ...coaching.api import EvidenceRecord, FoldTalk, Gap, SittingRecord, ValueRecord
+from ...emphasis import as_read
+from .call_evidence import before_review
 from .fold_end import END_GAP, HOMEWORK_GAP, left, left_text
 from .fold_judging import SKILL
 from .lesson_rule import KNOWN, CourseThings, LabelOf, worked_unanswered
@@ -83,8 +91,8 @@ your reason, and can be undone; what you guess is believed. The objects stand in
 - `split`: one mistake that holds several slips. `into`: an object for each slip, with its `item`, its `mistake` or both, and
   `note`, which of the slips it is; one that no id fits has `note` alone;
 - `withdraw`: an answer that is none, because the words are not theirs, show nothing of it or are recorded twice;
-- `label`: how an item stands in one skill, its name the item's id, a colon and the skill. `value`: `unknown`, `shaky`, `known_paper` or
-  `known_use`; `cites`: the names of the answers it rests on; `next_check`: a day to come, when it should be asked again. A known
+- `label`: how an item stands in one skill, its name the item's id, a colon and the skill. `value`: `unknown`, `shaky`, `known_paper`, in
+  speaking `said_right`, or `known_use`; `cites`: the names of the answers it rests on; `next_check`: a day to come, when it should be asked again. A known
   one needs a right answer among them with no miss on its day or after it. Whoever set a label could not count a miss that had
   no id then. So whenever you give a mistake its id, look below at how that item is held, and in this same list write its label
   when it no longer holds. The miss alone does not say so: weigh how many right answers without help came on later days, and
@@ -184,8 +192,31 @@ def _last_right(talk: FoldTalk, key: str, of: LabelOf) -> str:
     return _RIGHT.format(day=_day(right[-1].envelope.on), id=right[-1].envelope.id) if right else _NEVER_RIGHT
 
 
+def same_place(e: EvidenceRecord, other: EvidenceRecord) -> bool:
+    if (e.source.file, e.source.turn_ids) != (other.source.file, other.source.turn_ids):
+        return False
+    one, two = e.source.span, other.source.span
+    if one is not None and two is not None:
+        return one[0] < two[1] and two[0] < one[1]
+    first, second = as_read(e.answer_text), as_read(other.answer_text)
+    return first in second or second in first
+
+
+def each_slip_once(evidence: Iterable[EvidenceRecord], mistaken: Mapping[str, str]) -> List[EvidenceRecord]:
+    kept: List[EvidenceRecord] = []
+    missed: List[EvidenceRecord] = []
+    for e in sorted(evidence, key=lambda e: e.envelope.at):
+        if failed(e) and e.source.file:
+            if any(same_place(e, held) and named_by(e, mistaken) & named_by(held, mistaken) for held in missed):
+                continue
+            missed.append(e)
+        kept.append(e)
+    return kept
+
+
 def misses_since(talk: FoldTalk, of: LabelOf, label: ValueRecord) -> List[EvidenceRecord]:
-    return sorted((e for e in talk.evidence if failed(e) and e.counts_from > label.envelope.at
+    each = each_slip_once(talk.evidence, of.things.mistaken_items(talk.facts))
+    return sorted((e for e in each if failed(e) and e.counts_from > label.envelope.at
                    and of(str(label.key), e.fields, talk.facts)), key=lambda e: e.counts_from)
 
 
@@ -281,7 +312,7 @@ def lacks(talk: FoldTalk, things: CourseThings, shelf: Shelf) -> Tuple[Lack, ...
 def _recorded(talk: FoldTalk, things: CourseThings, shelf: Shelf, asked: Set[str]) -> List[str]:
     days, mistaken = set(talk.days.values()), things.mistaken_items(talk.facts)
     held = [e for e in talk.evidence if e.envelope.on in days and e.evidence_kind in (VERDICT, ERROR)
-            and e.envelope.id not in asked][-_ANSWERS_SHOWN:]
+            and e.envelope.id not in asked and not before_review(e)][-_ANSWERS_SHOWN:]
     of, items = LabelOf(things), {i for e in held for i in named_by(e, mistaken)}
     labels = [f"{v.key} {v.fields.get('value') or 'no value'} since {v.envelope.on.isoformat()}"
               + (f", {_last_right(talk, str(v.key), of)}" if v.fields.get("value") in KNOWN else "") for v in shelf.labels

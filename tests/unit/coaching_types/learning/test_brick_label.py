@@ -2,14 +2,17 @@
 holds over all of them. Every value is a marker."""
 from dataclasses import replace
 from datetime import timedelta
+from types import SimpleNamespace
 
 import pytest
 
 from src.domain.coaching.api import FoldItem, FoldTurn
-from src.domain.coaching_types.learning.brick_label import CORNER, apart, brick_labels, label_of
+from src.domain.coaching_types.learning.brick_label import CORNER, SECOND_SENTENCE, apart, brick_labels, label_of, recounted
 from src.domain.coaching_types.learning.fold_amends import amended
 from src.domain.coaching_types.learning.fold_gaps import Shelf
 from src.domain.coaching_types.learning.fold_writes import ALREADY, Observation
+from src.domain.coaching_types.learning.lesson_rule import CourseThings
+from src.domain.coaching_types.learning.pack import PackItem
 from src.domain.coaching_types.learning.talk_answer import BrickReading, Quoted
 from tests.support.coaching_store_kit import at, value
 from tests.support.fold_talk_kit import THINGS, evidence, talk
@@ -163,3 +166,81 @@ def test_of_two_answers_on_one_brick_the_first_with_words_on_record_counts():
     [label] = _items(of, _reading("wrong", quotes=[_quote("toy dos", "wrong")]), _reading(quotes=[_quote("toy uno")]), _reading(
         "doubtful", quotes=[_quote("toy uno")]))
     assert label.fields["value"] == "in_part"
+
+
+# ----------------------------------------------------------------------------- speaking
+
+
+def _spoken(id_, verdict="right", on=DAY, file="calls/toy.md", **more):
+    e = _e(id_, verdict, on, skill="speaking", **more)
+    return replace(e, source=replace(e.source, kind="file_quote", file=file, turn_ids=()))
+
+
+def test_a_brick_whole_in_speaking_has_a_name_of_its_own_and_keeps_it_as_a_known_one_does():
+    one, two = _spoken("r1"), _spoken("r2")
+    assert label_of(None, (one, two), (one, two), _reading(whole=True), skill="speaking") == {**WHOLE, "value": "said_right"}
+    assert label_of(_held("said_right"), (one,), (one,), _reading(), skill="speaking") is None
+    miss = _spoken("m1", "wrong")
+    assert label_of(_held("said_right"), (one, miss), (miss,), _reading("doubtful"), skill="speaking") == {"value": "shaky"}
+
+
+TAUGHT = CourseThings((SimpleNamespace(code="toy", items=(PackItem(id="T1", part="grammar", half="A1", text="toy form"),), lists=(),
+                                     errors=(), can_dos=(), checks=()),))
+
+
+@pytest.mark.parametrize("held, answers, value_, day", [
+    ("said_right", (("m1", "wrong"),), "unknown", 4), ("in_part", (("r1", "right"), ("m1", "wrong")), "shaky", 4),
+    ("unknown", (("r1", "right"), ("r2", "right")), "in_part", None),           # never whole: nobody saw its corners
+    ("said_right", (("r1", "right"),), None, None), (None, (("m1", "wrong"),), None, None)])
+def test_a_lessons_call_counts_anew_the_labels_in_speaking_that_are_there(held, answers, value_, day):
+    of = replace(talk(("", "Good.")), evidence=(
+        _e("w1", "wrong"), _spoken("o1", "wrong", BEFORE, file="calls/other.md"), *(_spoken(i, v) for i, v in answers)))
+    shelf = Shelf((value("v1", "learning:item_label", {"value": held}, on=BEFORE, key="T1:speaking"),) if held else ())
+    found = recounted(of, TAUGHT, shelf, "calls/toy.md")
+    assert [(w.record, w.fields["value"], w.fields.get("next_check"), w.fields["cites"]) for w in found] == ([] if value_ is None else [
+        ("T1:speaking", value_, (DAY + timedelta(days=day)).isoformat() if day else None, [i for i, _ in answers])])
+    assert recounted(of, TAUGHT, shelf, "calls/none.md") == ()
+
+
+def _held_in_speech(mark):
+    return Shelf((value("v1", "learning:item_label", {"value": mark}, on=BEFORE, key="T1:speaking"),))
+
+
+def _miss_of(day):
+    return _spoken("late", "wrong", DAY + timedelta(days=day), file="calls/next.md")
+
+
+@pytest.mark.parametrize("answers", [(("r1", "right"),), (("m1", "wrong"),), (("r1", "right"), ("m1", "wrong"))])
+def test_known_in_use_is_the_tutors_and_no_lessons_call_moves_it(answers):
+    of = replace(talk(("", "Good.")), evidence=tuple(_spoken(i, v) for i, v in answers))
+    assert recounted(of, TAUGHT, _held_in_speech("known_use"), "calls/toy.md") == ()
+
+
+@pytest.mark.parametrize("held", ["unknown", "shaky", "in_part"])
+def test_right_answers_of_a_call_counted_late_do_not_outweigh_a_miss_of_a_later_day(held):
+    right = _spoken("r1")
+    late = replace(talk(("", "Good.")), evidence=(right, _miss_of(1)))
+    assert recounted(late, TAUGHT, _held_in_speech(held), "calls/toy.md") == ()
+    same_day = replace(late, evidence=(right, _miss_of(0)))
+    assert [w.fields["value"] for w in recounted(same_day, TAUGHT, _held_in_speech(held), "calls/toy.md")] == ["in_part"]
+
+
+@pytest.mark.parametrize("held", [None, "unknown"])
+def test_a_call_read_late_raises_nothing_over_a_miss_of_a_later_day(held):
+    right = _spoken("r1", words="toy uno")
+    of = replace(talk((WORDS, "Good.")), on_record={1: (right,)})
+    shelf = _held_in_speech(held) if held else Shelf()
+    read = _reading(quotes=[_quote("toy uno")])
+    assert brick_labels(replace(of, evidence=(right, _miss_of(1))), THINGS, shelf, (read,), {1}, skill="speaking") == ()
+    [label] = brick_labels(replace(of, evidence=(right,)), THINGS, shelf, (read,), {1}, skill="speaking")
+    assert (label.record, label.fields["value"]) == ("T1:speaking", "in_part")
+
+
+def test_a_brick_shown_whole_in_one_sentence_of_a_call_asks_for_a_second_one():
+    one, other = _spoken("r1"), _spoken("r2")
+    asks = {**PART, "check": f"{CORNER}{SECOND_SENTENCE}"}
+    assert label_of(None, (one,), (one,), _reading(whole=True), skill="speaking") == asks
+    assert label_of(_held("in_part", check="toy"), (one,), (one,), _reading(whole=True), skill="speaking") == asks
+    assert label_of(None, (one,), (one,), _reading(), skill="speaking") == PART                  # its own corner stays
+    miss = _spoken("m1", "wrong")
+    assert label_of(None, (one, other, miss), (one, other), _reading(whole=True), skill="speaking") == WITHOUT_CORNER

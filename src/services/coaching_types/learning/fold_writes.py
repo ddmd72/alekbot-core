@@ -43,11 +43,14 @@ Public interface:
         .write(item) -> FoldResult               awaitable
         .reads_sitting(sitting), .requests(talk, reading), .items(…), .labels(…)      `ReadsTalk`
         .plan_awaits(sitting) -> bool
+        .brick_sources() -> BrickSources | None      the same for whoever counts the bricks of a call (`call_bricks.py`); None
+                                                  without a shelf
+    BrickSources(things, shelf, rows)             what the packs teach, the labels in force, and the phrases of the course
     READER_LANGUAGE, READER_BRICKS, READER_NOTE               what `TalkRequest.given` holds for the reader's call
 """
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import Any, Awaitable, Callable, FrozenSet, Mapping, Optional, Set, Tuple, Union
 
 from ....domain.coaching.api import (TRIAL_LINE, Facts, FoldItem, FoldResult, FoldTalk, FoldWrite, Gap, ProgrammeRef,
@@ -84,6 +87,15 @@ Mistakes = Callable[[ProgrammeRef, Facts, str], Awaitable[str]]
 ReadShelf = Callable[[ProgrammeRef], Awaitable[Shelf]]
 
 
+@dataclass(frozen=True)
+class BrickSources:
+    """See the module docstring."""
+
+    things: CourseThings
+    shelf: ReadShelf
+    rows: Callable[[ProgrammeRef], Awaitable[Tuple[Mapping[str, Any], ...]]]
+
+
 def _is_lesson(sitting: SittingRecord) -> bool:
     return sitting.box == LESSON and not sitting.by_code_alone
 
@@ -108,6 +120,12 @@ class LearningFold:
         self._mistakes = mistakes
         self._shelf = shelf
         self._lessons_read = lessons_read
+
+    def brick_sources(self) -> Optional[BrickSources]:
+        return BrickSources(self._things, self._shelf, self._rows) if self._shelf is not None else None
+
+    async def _rows(self, programme: ProgrammeRef) -> Tuple[Mapping[str, Any], ...]:
+        return await self._ledger(programme, WORDS_LEDGER, _ALL_ROWS)
 
     async def _held(self, read: ReadShelf, programme: ProgrammeRef) -> Shelf:
         return replace(await read(programme), read_apart=self._lessons_read)
@@ -144,10 +162,10 @@ class LearningFold:
         programme = item.talk.programme
         verdict: Union[Judged, Amended]
         if self._shelf is not None and (item.write.record or item.write.kind == FACT):
-            rows = await self._ledger(programme, WORDS_LEDGER, _ALL_ROWS) if item.write.kind == LESSON_END else ()
+            rows = await self._rows(programme) if item.write.kind == LESSON_END else ()
             verdict = amended(item, self._things, await self._held_at(self._shelf, item.talk), tuple(str(row["id"]) for row in rows))
         else:
-            verdict = judged(item, await self._ledger(programme, WORDS_LEDGER, _ALL_ROWS), self._things)
+            verdict = judged(item, await self._rows(programme), self._things)
         if isinstance(verdict, Refusal):
             return FoldResult(refused=verdict.value)
         if verdict is ALREADY:

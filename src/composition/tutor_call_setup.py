@@ -15,7 +15,8 @@ What it keeps and asks of the call in the course's record goes through the engin
 A course's call is read whole before its review (`CallReadTask`, the worker's `coaching_call_read`): `_read_first` queues that
 reading at the send while `COACHING_TALK_READ` is on. The runner stands also with nothing to read a call, so that a reading
 queued before a switch went off still ends with the review queued. What both runners are built with is one bundle
-(`build_course_calls`)."""
+(`build_course_calls`). What a call shows of each form and phrase (`CallBricks`) stands on the engine's half of the fold, the
+programme reader and the archives of the project's folds (`build_call_bricks`)."""
 import time
 from functools import partial
 from typing import Any, Awaitable, Callable, NamedTuple, Optional
@@ -24,20 +25,25 @@ from ..adapters.firestore_owner_inbox_repository import FirestoreOwnerInboxRepos
 from ..config.environment import EnvironmentConfig
 from ..domain.coaching_types.learning.lesson_sheet import CallsOf
 from ..domain.local_time import local_date
+from ..domain.project_template import ProjectType
 from ..infrastructure.notification_sla import dispatch_deadline_s
 from ..infrastructure.project_flags import talk_read_enabled
 from ..ports.alert_sink import AlertSinkPort
 from ..ports.ephemeral_store import EphemeralStore
 from ..ports.owner_inbox_repository import OwnerInboxRepository
+from ..ports.project_store_port import ProjectStorePort
 from ..ports.task_queue import TaskQueue
 from ..ports.user_repository import UserRepository
 from ..services.owner_inbox_service import OwnerInboxService
+from ..services.coaching.day_talk import DayTalk
+from ..services.coaching_types.learning.call_bricks import AskBricks, CallBricks, SentCall
 from ..services.coaching_types.learning.call_read_task import AskMarks, CallReads, QueueRead, QueueReview, queue_call_read
 from ..services.coaching_types.learning.course_choice_service import CourseChoiceService
+from ..services.coaching_types.learning.fold_writes import LearningFold
 from ..services.coaching_types.learning.kept_calls import KeptCalls
 from ..services.coaching_types.learning.tutor_call_handoff_service import TutorCallHandoff
 from ..services.coaching_types.learning.tutor_call_record import TutorCallRecord, course_day
-from ..services.coaching_types.learning.tutor_call_review_task import CALL_REVIEW_KIND, ReviewAgain
+from ..services.coaching_types.learning.tutor_call_review_task import CALL_REVIEW_KIND, Recount, ReviewAgain
 from ..services.coaching_types.learning.tutor_call_service import (CallDelivery, ReadFirst, TutorCallService, Unread, queue_review,
                                                                       queue_review_again)
 from ..services.task_dispatch_service import TaskDispatchService
@@ -45,6 +51,7 @@ from ..services.user_notification_service import UserNotificationService
 from .coaching_engine_setup import CoachingEngine
 from .coaching_setup import (learning_call_course, learning_call_language, learning_call_mark, learning_course_cutoff,
                              learning_course_summary)
+from .project_fold_setup import ProjectFold, archive_text
 from .project_setup import ProjectBasis, Projects
 
 
@@ -124,12 +131,28 @@ class CourseCalls(NamedTuple):
     queue_review: QueueReview
     queue_read: QueueRead
     again: Optional[ReviewAgain]
+    recount: Optional[Recount] = None
 
 
-def build_course_calls(coaching: Optional[CoachingEngine], dispatch: Optional[TaskDispatchService],
-                       ask: Optional[AskMarks]) -> CourseCalls:
+def build_call_bricks(coaching: Optional[CoachingEngine], projects: ProjectStorePort, fold: Optional[ProjectFold],
+                      ask: Optional[AskBricks]) -> Optional[CallBricks]:
+    """None without what it stands on (module docstring)."""
+    half = coaching.folds.get(ProjectType.LEARNING.value) if coaching is not None else None
+    sources = half.brick_sources() if isinstance(half, LearningFold) else None
+    if coaching is None or coaching.programmes is None or fold is None or sources is None:
+        return None
+    text = archive_text(fold.files)
+    day = DayTalk(projects, coaching.store, coaching.registry, coaching.programmes.read, text)
+    return CallBricks(sources, day, ask, coaching.write, text)
+
+
+def build_course_calls(coaching: Optional[CoachingEngine], dispatch: Optional[TaskDispatchService], ask: Optional[AskMarks],
+                       bricks: Optional[CallBricks] = None) -> CourseCalls:
     """`ask`: what reads a call (`coaching_checker_setup.build_call_reader`); without a task queue each
     raises, and the reading, which nothing sends then, answers that nothing was queued."""
+
+    async def recount(call: SentCall) -> int:
+        return await bricks.recount(call) if bricks is not None and talk_read_enabled() else 0
 
     async def no_language(user_id: str, slug: str) -> str:
         return ""
@@ -139,9 +162,10 @@ def build_course_calls(coaching: Optional[CoachingEngine], dispatch: Optional[Ta
 
     language = learning_call_language(coaching.registry, coaching.store) if coaching is not None else no_language
     return CourseCalls(
-        CallReads(ask, language, talk_read_enabled), tutor_review_cutoff(coaching), tutor_call_record(coaching),
+        CallReads(ask, language, talk_read_enabled, bricks), tutor_review_cutoff(coaching), tutor_call_record(coaching),
         partial(queue_review, dispatch, dispatch_deadline_s(CALL_REVIEW_KIND)) if dispatch is not None else nowhere,
-        partial(queue_call_read, dispatch) if dispatch is not None else nowhere, review_again(dispatch))
+        partial(queue_call_read, dispatch) if dispatch is not None else nowhere, review_again(dispatch),
+        recount if bricks is not None else None)
 
 
 def build_course_choice(*, projects: Projects, basis: ProjectBasis, user_repo: UserRepository) -> Optional[CourseChoiceService]:

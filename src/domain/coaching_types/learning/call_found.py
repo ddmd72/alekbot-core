@@ -45,6 +45,7 @@ from ...call_text_markdown import call_project_file_day
 from ...code_signal import cut_at_word, signal_value
 from ...coaching.api import MAX_EVIDENCE_NOTE, RECENT_DAYS, DayRow, EvidenceRecord, Facts, RunKind, SummarySection
 from .boxes import LESSON, SENT_CALL
+from .call_evidence import before_review
 from .call_unread import lesson_day, lesson_in
 from .learning_signal_finders import known_records
 from .lesson_rule import CALL_FIELD, OWED
@@ -89,9 +90,11 @@ def _quoted(text: str) -> str:
 
 
 def _went_wrong(evidence: Iterable[EvidenceRecord]) -> List[str]:
-    """What the learner did not manage in the call, the first time each; an error before the verdict on the same words."""
+    """What the learner did not manage in the call, the first time each. What its review names comes first, as a reading of a call of the intake marks every
+    form and phrase; what that reading alone holds follows, for a review that finds the very same leaves no record of its
+    own. An error before the verdict on the same words."""
     found: Dict[Any, str] = {}
-    for e in sorted(evidence, key=lambda e: (e.evidence_kind != ERROR, e.envelope.at, e.envelope.id)):
+    for e in sorted(evidence, key=lambda e: (before_review(e), e.evidence_kind != ERROR, e.envelope.at, e.envelope.id)):
         thing = next((str(e.fields[name]) for name in _NAMED if e.fields.get(name)), "")
         if thing and _failed(e):
             mistake = f" ({e.fields['mistake']})" if e.fields.get("mistake") not in (None, "", thing) else ""

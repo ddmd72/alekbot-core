@@ -66,6 +66,9 @@ before the first try: whoever queued the review took it for not queued, though t
 coach hears of it also from a call that brought nothing else. Not written: logged, and the review stands, since a run
 again would answer the learner twice; the kept file still tells it.
 
+**The labels in speaking a lesson's call moves** are counted anew once its review ended well (`recount`, which composition gives;
+`call_bricks.py`), from the verdicts and mistakes that review wrote. Not done: logged, and the review stands, for the reason above.
+
 **What a reader of the whole call marked** of each answer comes in the body (`marks`, `call_marks.py`), when a course's call was
 read before its review (`call_read_task.py`): it stands in the header, and every later try takes it along.
 
@@ -74,6 +77,7 @@ knows what the earlier one judged (`call_evidence`, given to the run beside the 
 
 Public interface:
     TutorCallReviewTask(...)          an instance is a `WorkerTask`
+    Recount                           counts the labels in speaking anew after a lesson's call (`CallBricks.recount`)
     ReviewAgain                       queues a later try: (user_id, slug, path, attempt, delay in seconds), and `marks` by name
                                       when the call has any
     MAX_REVIEW_TRIES, RETRY_DELAYS_S  how often a course's review is tried at first, and the wait before each later try
@@ -117,6 +121,7 @@ from ....domain.coaching_types.learning.vocabulary import CALL_TASK
 from ....domain.local_time import local_date
 from ....ports.project_store_port import ProjectStorePort
 from ....domain.user import UserProfile
+from .call_bricks import SentCall
 from .tutor_call_record import course_day
 from ....ports.user_repository import UserRepository
 from ....ports.workspace_store_port import WorkspaceStorePort
@@ -131,9 +136,10 @@ if TYPE_CHECKING:
 CALL_REVIEW_KIND = NotificationKind.EXTERNAL_TASK
 MAX_TRY_DELIVERIES: Final[int] = 3
 ReviewAgain = Callable[..., Awaitable[None]]
+Recount = Callable[[SentCall], Awaitable[int]]
 _NOTHING_SAID: Final[str] = "the learner said nothing in it, so nothing is lost"
 
-__all__ = ["CALL_REVIEW_KIND", "MAX_REVIEW_TRIES", "MAX_TRY_DELIVERIES", "RETRY_DELAYS_S", "ReviewAgain", "TutorCallReviewTask"]
+__all__ = ["CALL_REVIEW_KIND", "MAX_REVIEW_TRIES", "MAX_TRY_DELIVERIES", "RETRY_DELAYS_S", "Recount", "ReviewAgain", "TutorCallReviewTask"]
 
 
 def _utc_now() -> datetime:
@@ -166,7 +172,7 @@ class TutorCallReviewTask:
                  ensure_agents: Callable[[str], Awaitable[Any]],
                  course_cutoff: Optional[Callable[[str, str], Awaitable[Optional[int]]]] = None,
                  call_record: Optional["TutorCallRecord"] = None, again: Optional[ReviewAgain] = None,
-                 clock: Callable[[], datetime] = _utc_now) -> None:
+                 recount: Optional[Recount] = None, clock: Callable[[], datetime] = _utc_now) -> None:
         self._users = users
         self._projects = projects
         self._workspace = workspace
@@ -175,6 +181,7 @@ class TutorCallReviewTask:
         self._course_cutoff = course_cutoff
         self._record = call_record
         self._again = again
+        self._recount = recount
         self._clock = clock
         self._reading: Set[str] = set()         # the courses' calls a run reads right now (module docstring, "One run at a time")
 
@@ -281,6 +288,7 @@ class TutorCallReviewTask:
             return {"error": "not delivered"}, 503
         if record is not None:
             await self._pace_kept(record, profile, slug, path, text, day)
+            await self._recounted(profile, slug, path, text, day)
             # An earlier delivery may have queued a late try and failed at the mark.
             if mark is not None or before or await self._stands_unread(record, user_id, slug, path, text, day):
                 await self._marked_read(record, profile, slug, path, text, day)
@@ -392,6 +400,16 @@ class TutorCallReviewTask:
             await record.keep_pace(profile.user_id, slug, profile.config.timezone, path, learner_lines(text), day, told)
         except Exception:
             logger.error("[TutorCallReview] %s/%s: the call's pace was not kept", profile.user_id[:8], slug, exc_info=True)
+
+    async def _recounted(self, profile: UserProfile, slug: str, path: str, text: str, day: Optional[date]) -> None:
+        if self._recount is None or day is None or opened_of(text) is None:
+            return
+        try:
+            count = await self._recount(SentCall(profile.user_id, slug, profile.config.timezone, path, text, day))
+            logger.info("[TutorCallReview] %s/%s: %d label(s) in speaking counted anew", profile.user_id[:8], slug, count)
+        except Exception:
+            logger.error("[TutorCallReview] %s/%s: the labels in speaking are not counted anew", profile.user_id[:8], slug,
+                         exc_info=True)
 
     @staticmethod
     def _of_course(path: str, text: str, day: Optional[date],

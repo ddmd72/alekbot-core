@@ -9,7 +9,8 @@ from src.domain.call_text_file import CallTextEntry
 from src.domain.call_text_markdown import render_call_text_file
 from src.domain.coaching.api import SittingLine
 from src.domain.coaching_types.learning.call_marks import (ASKED_MAX, MARKS_MAX_BYTES, READ_WAITS_S, TRIES, Mark, answers_of,
-                                                           marks_from, marks_in_review, marks_sent, numbered_talk, read_marks)
+                                                           marks_from, marks_in_review, marks_sent, numbered_talk, read_marks,
+                                                           replies_of)
 from src.domain.coaching_types.learning.call_pace import CallPaces, PaceTold, with_pace, with_paces
 from src.domain.coaching_types.learning.call_reading_texts import RESPONSE_SCHEMA, call_reading_instruction
 from src.domain.coaching_types.learning.kept_call import CallTask, learner_lines, with_task
@@ -126,3 +127,10 @@ def test_the_fields_of_the_record_hold_what_code_writes():
     helped = RESPONSE_SCHEMA["properties"]["answers"]["items"]["properties"]["helped"]["enum"]
     assert list(fields["helped"].values) == helped
     assert TRIES == len(READ_WAITS_S) + 1 and max(READ_WAITS_S) < 30 * 24 * 3600
+
+
+def test_what_lelik_said_stands_under_the_answer_before_it():
+    opening, *after = replies_of(kept())
+    assert opening == ENTRIES[0].text and len(after) == len(answers_of(kept()))
+    assert ["La llave. ¿No gira?" in after[0], "Una llave nueva" in after[2], after[3]] == [True, True, "Claro."]
+    assert replies_of(kept((CallTextEntry("", "Hola."),))) == ("Hola.",)

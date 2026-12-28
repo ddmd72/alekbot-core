@@ -54,6 +54,7 @@ from typing import Dict, Final, Iterable, List, Optional, Tuple
 
 from ...coaching.api import RECENT_DAYS, EvidenceRecord, Facts, RunKind, SittingLine, SummarySection
 from .boxes import LESSON
+from .call_evidence import before_review
 from .kept_call import line_from
 from .vocabulary import CALL_PACE, CALL_RESULT, CALL_UNREAD, NOT_FOLLOWED
 
@@ -62,7 +63,7 @@ GIVEN_UP, READ = "given_up", "read"
 _CHAT = RunKind.CHAT.value          # the kernel's run kind, as `render` receives it
 _REVIEW = RunKind.CALL_REVIEW.value
 _NAMED: Final[int] = 3              # the calls named, the newest ones; the others are a count
-_BY_CODE: Final = (CALL_UNREAD, CALL_PACE, NOT_FOLLOWED)          # evidence of a call's file that no review wrote
+_BY_CODE: Final = (CALL_UNREAD, CALL_PACE)          # evidence of a call's file that no review wrote, beside a reading's
 
 
 @dataclass(frozen=True)
@@ -122,7 +123,8 @@ def _left(facts: Facts, call: CallMark) -> Optional[int]:
     extra = facts.standing.extra if facts.standing is not None else None
     if extra is None or not extra.evidence:
         return None
-    return sum(1 for kind, found in extra.evidence.items() if kind not in _BY_CODE for e in found if e.source.file == call.file)
+    return sum(1 for kind, found in extra.evidence.items() if kind not in _BY_CODE for e in found
+               if e.source.file == call.file and not before_review(e))
 
 
 def _marked(facts: Facts, call: CallMark) -> str:

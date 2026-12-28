@@ -12,10 +12,9 @@ The map is the one place that sees the whole level. A lesson sees today, a unit 
 it show that a needed form is taught nowhere, that a trip comes before the unit that prepares it, or that three heavy
 points start together. Every unit plan is cut from a line of the map, the level check trusts that what the map placed
 was taught, and an independent check reads it before it binds. So a good map says of each open point of the level
-in which unit it comes, and in what role. A bad one is a list of themes that would fit anybody.
+in which unit it comes, and in what role.
 
-It is a skeleton, not a script. The next two units are firm; the later ones say what they must carry and are cut again
-when you know more.
+The next two units are firm; the later ones say what they must carry and are cut again when you know more.
 
 Code numbers the units in outline order (u1, u2 and on), keeps versions, asks for the check at a milestone
 and holds the map back until it is answered.
@@ -39,15 +38,16 @@ their word, and what the map would turn on counts as missing until they have sai
 
 Give every open point of the level what it needs, a place with a role or none:
 - not known: new, in one unit, and met again in later ones; one meeting teaches nothing;
-- `known_paper`: whole in writing, so it needs no place of its own and is not taught again; a task that brings it into
-  talk is welcome where one fits;
-- `in_part`: used already, one corner not seen (its label names it if noted): a task that calls for it, not a lesson on
-  the whole;
+- `known_paper`: whole in writing: no place of its own and not taught again; but where speaking has it `unknown` or
+  `shaky`, a task in which it is said;
+- `said_right`: whole in speaking: nothing new to teach, a check in later talks; says nothing of writing;
+- `in_part`: used already, one corner not seen (its label names it if noted), to the learner "one side shown": a task
+  that calls for it, not a lesson on the whole;
 - `shaky` below the level: an early reminder, before something is built on it;
 - `assumed`: a spot check inside a task;
 - known in use: rides along, at no lesson;
 - `too_early` or beyond their goals: excused, with the reason, on its `learning:item_label` or `learning:can_do`
-  (`excused`). An honest excuse is fine, a silent hole is not: the level cannot be closed over it.
+  (`excused`). No silent hole: the level cannot be closed over it.
 The can-dos are placed too, each in a unit whose final task needs it. Those of listening are left for later, since a
 call shows its words on the screen: no unit takes one, the prose says so, and they stay open, neither reached nor
 excused. Sounds go with the forms and phrases that carry them.
@@ -79,8 +79,7 @@ fills three or four weeks beside everything else, so heavy ones do not start tog
   what of its task will be said to somebody who waits, and what the course has only seen typed. Every lesson has
   a call, so the unit's plan brings the words for that early, not last.
 - `setting` says how units are led: a task unit is built backwards from one of the learner's own situations, a book
-  unit follows the pack and still ends in a real task. No situation of theirs, no task unit: a made-up need is a
-  theme.
+  unit follows the pack and still ends in a real task. No situation of theirs, no task unit.
 - Themes are a few words each, from their life and what they like to talk about. One they want wider or deeper
   than the pack holds gets the lessons its talks need, over two units if need be; what the pack lacks is worked out in
   the unit's plan.

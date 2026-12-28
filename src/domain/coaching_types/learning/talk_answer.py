@@ -16,7 +16,7 @@ Public interface:
     BrickReading(id, mark, whole, missing, quotes)
     TalkAnswer(bricks, unlisted, unread)
     read_answer(answer, listed) -> TalkAnswer               `listed`: the ids the model was given; ValueError: see above
-    brick_writes(answer) -> tuple of FoldWrite              one item a quote, of the kind `brick` (`fold_bricks.py`)
+    brick_writes(answer, why=...) -> tuple of FoldWrite     one item a quote, of the kind `brick` (`fold_bricks.py`)
 """
 from __future__ import annotations
 
@@ -119,7 +119,7 @@ def read_answer(answer: Any, listed: Collection[str]) -> TalkAnswer:
     return TalkAnswer(tuple(found), unlisted, unread)
 
 
-def brick_writes(answer: TalkAnswer) -> Tuple[FoldWrite, ...]:
+def brick_writes(answer: TalkAnswer, why: str = _WHY) -> Tuple[FoldWrite, ...]:
     quoted = [(b.id, q) for b in answer.bricks for q in [q for q in b.quotes if q.proves][:QUOTES_A_BRICK]]
-    return tuple(FoldWrite(place, q.turn, BRICK, q.text, _WHY, {"item": id_, "verdict": q.shows})
+    return tuple(FoldWrite(place, q.turn, BRICK, q.text, why, {"item": id_, "verdict": q.shows})
                  for place, (id_, q) in enumerate(quoted, start=1))

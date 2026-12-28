@@ -3,7 +3,7 @@
 A label stands until somebody writes it anew, and lessons go on meanwhile. Whoever plans from the page of the items (`pages.py`)
 would take a stale label for the state of things, so the page says beside it on which days the item came right or wrong since. An answer is of a
 label when it names the item, or a typical mistake of it, in the label's skill or in none (`lesson_rule.LabelOf`). A day is said
-once for each outcome, in the order of the answers. Only the last `RECENT_DAYS` days are read: for an older label the page says that.
+once for each outcome, in the order of the answers, and one slip of a call is one miss (`fold_gaps.each_slip_once`). Only the last `RECENT_DAYS` days are read: for an older label the page says that.
 
 Public interface:
     AnswersSince(things)(facts, evidence) -> (label) -> str       "" with no later answer; made once for a page
@@ -15,7 +15,7 @@ from datetime import date, datetime, timedelta
 from typing import Callable, Dict, Final, Iterable, List, Tuple
 
 from ...coaching.api import RECENT_DAYS, EvidenceRecord, Facts, ValueRecord
-from .fold_gaps import failed
+from .fold_gaps import each_slip_once, failed
 from .lesson_rule import CourseThings
 
 _SINCE: Final[str] = "since then"
@@ -32,7 +32,7 @@ class AnswersSince:
     def __call__(self, facts: Facts, evidence: Iterable[EvidenceRecord]) -> Callable[[ValueRecord], str]:
         mistaken = self.things.mistaken_items(facts)
         of: Dict[str, List[_Answer]] = {}
-        for e in sorted(evidence, key=lambda e: (e.envelope.on, e.envelope.at)):
+        for e in sorted(each_slip_once(evidence, mistaken), key=lambda e: (e.envelope.on, e.envelope.at)):
             named = {str(i) for i in (e.fields.get("item"), mistaken.get(str(e.fields.get("mistake") or ""))) if i}
             for item in named:
                 of.setdefault(item, []).append((e.envelope.on, e.envelope.at, str(e.fields.get("skill") or ""),

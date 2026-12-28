@@ -9,7 +9,8 @@ Public interface:
     shown_turns(talk, turn), shown(talk, turn)   the turns whose answers they could have read it in, and those answers
     seen(talk, turn) -> bool                     whether `shown` is all of it
     read_there(item, rows)                       `shown`, and the phrases a sheet may have held
-    observed(item, kind, fields, quote=True)     the item as evidence of the skill what was typed shows
+    SKILL                                        what was typed shows no other; a call shows speaking (`call_talk_read.py`)
+    observed(item, kind, fields, quote=True, skill=SKILL)     the item as evidence of that skill
     of_message(item, kind)                       what its message has on record
     words_overlap(message, quoted, stands) -> bool, overlaps(item, held) -> bool
     named_in(value, known) -> str                the id as the pack writes it, "" for one it does not have
@@ -127,9 +128,9 @@ def seen(talk: FoldTalk, turn: FoldTurn) -> bool:
 # ----------------------------------------------------------------------------- evidence
 
 
-def observed(item: FoldItem, kind: str, fields: Mapping[str, str], quote: bool = True) -> Observation:
+def observed(item: FoldItem, kind: str, fields: Mapping[str, str], quote: bool = True, skill: str = SKILL) -> Observation:
     """The item as `learner_record` hands a lesson's evidence on. A sample is the message whole, so it quotes nothing."""
-    sent = {"kind": kind, "fields": {**fields, "skill": SKILL}, "why": item.write.why, **({"quote": item.words} if quote else {})}
+    sent = {"kind": kind, "fields": {**fields, "skill": skill}, "why": item.write.why, **({"quote": item.words} if quote else {})}
     return Observation(lesson_evidence({"evidence": [sent]})[0])
 
 

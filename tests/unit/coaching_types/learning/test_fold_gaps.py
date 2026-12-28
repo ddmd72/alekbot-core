@@ -11,7 +11,7 @@ from src.domain.coaching.names import PartStands
 from src.domain.coaching.sitting_plan import PlanPart, SittingPlan
 from src.domain.coaching.sitting_state import PartState, SittingState
 from src.domain.coaching_types.learning.fold_amends import amended
-from src.domain.coaching_types.learning.fold_gaps import GAPS_SHOWN, Shelf, amend_text, lacks
+from src.domain.coaching_types.learning.fold_gaps import GAPS_SHOWN, Shelf, amend_text, each_slip_once, lacks
 from src.domain.coaching_types.learning.fold_writes import ALREADY, Observation, Refusal
 from src.domain.coaching_types.learning.lesson_rule import CourseThings
 from tests.support.coaching_store_kit import at, value
@@ -283,3 +283,32 @@ def test_the_items_go_to_the_level_of_the_highest_one_on_record_while_no_level_i
         assert "T4 toy form four" in amend_text(_talk(_e("ev-1", **on_record)), b1, Shelf())
     unknown = amend_text(_talk(_e("ev-1", item="Z9")), b1, Shelf())
     assert "UP TO A1," in unknown
+
+
+# ----------------------------------------------------------------------------- speaking
+
+
+def _in_call(id_, words, span, minute=0, kind="verdict", **fields):
+    e = _e(id_, kind, words, minute=minute, file="calls/toy.md", **{"skill": "speaking", **fields})
+    return replace(e, source=replace(e.source, span=span))
+
+
+@pytest.mark.parametrize("slip, seen", [
+    (dict(words="toy long words", span=(0, 14), item="T1"), 1), (dict(words="toy long words", span=(0, 14), mistake="TX1"), 1),
+    (dict(words="toy long words", span=(0, 14), item="T4"), 2), (dict(words="toy long", span=(20, 28), item="T1"), 2),
+    (dict(words="toy long", span=(0, 8)), 2)])
+def test_a_slip_the_review_writes_over_words_the_reading_called_wrong_is_the_same_miss(slip, seen):
+    read = _in_call("ev-1", "toy long", (0, 8), item="T1", verdict="wrong")
+    review = _in_call("ev-2", slip.pop("words"), slip.pop("span"), 5, "error", **slip)
+    assert len(each_slip_once((review, read), {"TX1": "T1"})) == seen
+    assert len(each_slip_once((replace(read, source=replace(read.source, file=None)),
+                               replace(review, source=replace(review.source, file=None))), {"TX1": "T1"})) == 2     # in the chat each counts
+
+
+@pytest.mark.parametrize("key, taken", [("T1:speaking", True), ("T1:writing", False), ("T1:listening", False)])
+def test_said_right_is_a_label_of_speaking_alone(key, taken):
+    skill = key.partition(":")[2]
+    of = _talk(_e("ev-1", "verdict", item="T1", verdict="right", skill=skill))
+    write = FoldWrite(1, 0, "label", "", "toy", {"value": "said_right", "cites": ["ev-1"]}, record=key)
+    done = amended(FoldItem(write, FoldTurn(0, "", at(DAY)), "", DAY, of, None), THINGS, Shelf())
+    assert isinstance(done, Observation) if taken else done is Refusal.FIELDS

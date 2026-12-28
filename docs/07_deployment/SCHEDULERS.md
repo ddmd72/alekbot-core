@@ -109,7 +109,7 @@ All Scheduler jobs POST to the main service, with OIDC (`/health` keep-alive exc
 | `coaching_plan_run` | Cloud Task | `PlanRunTask` | Payload `{user_id, slug, key, look}`: one run of the coach's own that makes a programme's next plan, nothing posted (see § Coaching Plan Run); 400 on a malformed payload; 501 like the day tick |
 | `coaching_kept_text` | Cloud Task | `KeptTextTask` | Payload `{user_id, slug, sitting}`: posts the text a closed sitting keeps for its client, once they are quiet, no model call (see § Coaching Kept Text); 400 on a malformed payload; 501 like the day tick |
 | `coaching_talk_read` | Cloud Task | `TalkReadTask` | Payload `{user_id, slug, generation, key, look, tries, since}`: a folded talk read once more by a model, its findings written to the programme's records (see § Coaching Talk Read); 400 on a malformed payload; 501 without a reader, the fold or the task queue |
-| `coaching_call_read` | Cloud Task | `CallReadTask` | Payload `{user_id, slug, path, attempt}`: a sent call of a course read whole by a model before its review, which it then queues (see § Tasks without a Scheduler job); 501 without the project store or the workspace |
+| `coaching_call_read` | Cloud Task | `CallReadTask` | Payload `{user_id, slug, path, attempt}`, and `left` when only a part is to be done again: a sent call of a course read whole by a model before its review, which it then queues (see § Tasks without a Scheduler job); 501 without the project store or the workspace |
 | `tutor_call_review` | Cloud Task | `TutorCallReviewTask` | The call review run of a tutor call the learner sent to its Learning project: one Smart run in the project's workroom over the kept call file, a course's first try on OpenAI (`decisions/course_call_review_on_openai.md`; see § Tasks without a Scheduler job); 501 without the project store or the workspace |
 | `geoip_refresh` | Scheduler | `GeoDatabaseRefreshTask` | Weekly (Wednesday 04:43 UTC): downloads the GeoLite2 City database and overwrites the one stored copy (see § GeoIP Refresh); 501 without the MaxMind keys or the media bucket |
 | `billing_daily_summary` | Scheduler | `BillingDailySummaryTask` | Daily per-account usage report; 501 without the alert sink or account repo |
@@ -594,7 +594,8 @@ nothing. Deleting the live job, then, in a later change, the two retired task ty
   and `prompt_content` row); its answer is discarded and nothing is stored or delivered.
 - **`coaching_call_read`** is enqueued by `TutorCallService.send_call` in place of the review, for a call of a coaching
   programme while `COACHING_TALK_READ` is on (no Scheduler job); when it cannot be enqueued the review is queued
-  directly. Body `{user_id, slug, path, attempt}`, dedup key `coaching_call_read:<user_id>:<path>:<attempt>`. The first
+  directly. Body `{user_id, slug, path, attempt}`, in a later try also `left`, what the earlier ones did not bring when that is not all
+  (`marks`, `bricks`, or ids of bricks); dedup key `coaching_call_read:<user_id>:<path>:<attempt>`. The first
   try reads the call, writes its records and queues `tutor_call_review` with the marks in the body (`marks`), under the
   review's own name `<user_id>:<path>`. The review is queued also when the reading fails, without marks, and also with
   nothing to read it (the switch turned off meanwhile); a delivery after one that died reads nothing, queues it and the next try. A

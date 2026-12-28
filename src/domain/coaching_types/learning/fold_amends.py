@@ -10,7 +10,7 @@ judge. Code keeps to what it can know:
 | `correct` | `item`, `mistake`, `verdict` | the record is a mistake or a verdict; the ids are the course's; a verdict keeps an item |
 | `split` | `into`: objects with `item`, `mistake`, `note` | the record is a mistake; at least two parts, each with an id or a note; the ids |
 | `withdraw` | | the record is a mistake or a verdict |
-| `label` | `value`, `cites`, `next_check`, `check` | the name is an item of the course and a skill; what it cites, or what replaced that, are answers on that item in that skill; a known one has a right answer cited and no miss on that day or later; the check's day is one to come; null takes the day or the words of the check away, and one left out stays |
+| `label` | `value`, `cites`, `next_check`, `check` | the name is an item of the course and a skill; `said_right` is of speaking alone; what it cites, or what replaced that, are answers on that item in that skill; a known one has a right answer cited and no miss on that day or later; the check's day is one to come; null takes the day or the words of the check away, and one left out stays |
 | `leave` | `answer` | the name is a gap the fold was asked about |
 | `lesson_end` | `homework_message`, `call_sheet` | `fold_end.py` |
 | `fact` | `about`, `date` | the kernel has found the quote in typed words; the record has no such entry yet |
@@ -37,7 +37,7 @@ from .boxes import LESSON_BOX
 from .fold_gaps import Shelf, failed, lacks
 from .fold_end import LESSON_END, End, lesson_end
 from .fold_writes import ALREADY, Already, Observation, Refusal
-from .lesson_rule import IN_PART, KNOWN, CourseThings, LabelOf
+from .lesson_rule import IN_PART, KNOWN, WHOLE_IN, CourseThings, LabelOf
 from .vocabulary import ERROR, GAP_ANSWER, ITEM_LABEL, SKILLS, VERDICT
 
 CORRECT, SPLIT, WITHDRAW, LABEL, LEAVE, FACT = "correct", "split", "withdraw", "label", "leave", "fact"
@@ -138,7 +138,7 @@ def _label(item: FoldItem, things: CourseThings, shelf: Shelf) -> Amended:
     skill, value = skill.strip().lower(), _text(sent.get("value")).lower()
     if not thing or skill not in SKILLS:
         return Refusal.UNKNOWN_ID
-    if value not in _LABEL_VALUES:
+    if value not in _LABEL_VALUES or value == WHOLE_IN["speaking"] and skill != "speaking":
         return Refusal.FIELDS
     key, of = f"{thing}:{skill}", LabelOf(things)
     answers = [e for e in item.talk.evidence if e.evidence_kind in (ERROR, VERDICT) and of(key, e.fields, facts)]

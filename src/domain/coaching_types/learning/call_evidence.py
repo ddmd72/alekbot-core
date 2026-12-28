@@ -12,9 +12,14 @@ words and fields, would keep both. Here one judgement of one thing in one call i
 It is asked only against what stood when the run began, so what one reading writes of a call is never measured against
 itself.
 
+What a reading of the whole call wrote before its review (`before_review`) shows no review and is none's work: the places not
+followed, and the bricks of a call of the intake (`call_talk_read.py`). Whoever asks what a review left, or when one was, passes it by.
+
 Public interface:
+    before_review(e) -> bool                        see above; `e`: evidence
     RECORDED_FIELD                                  where a run's file carries what is held (`RunFile.about`)
     HeldPiece(kind, fields, words)                  .to_record() -> dict
+    BY_CODE                                         the kernel's actor of what code writes
     held_pieces(value) -> Tuple[HeldPiece, ...]     from the run file's value; what does not read is left out
     already_held(item, held, lines) -> bool         `item`: an observe item, `lines`: the learner's lines of the call
     read_again(held) -> str                         model text for the header of a repeated review
@@ -27,13 +32,23 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Dict, Final, Iterable, Mapping, Optional, Tuple
 
-from .vocabulary import CAN_DO_ATTEMPT, CHECK_TASK, ERROR, SAMPLE, TASK_STEP, VERDICT
+from ...coaching.api import EvidenceRecord
+from .vocabulary import CAN_DO_ATTEMPT, CHECK_TASK, ERROR, NOT_FOLLOWED, SAMPLE, TASK_STEP, VERDICT
 
 RECORDED_FIELD: Final[str] = "recorded"
 _ONCE: Final[Dict[str, Tuple[str, ...]]] = {CHECK_TASK: ("task", "skill"), CAN_DO_ATTEMPT: ("can_do", "prompt", "skill"),
                                             TASK_STEP: ("step", "can_do", "skill")}
 _BY_WORDS: Final[Dict[str, Tuple[str, ...]]] = {VERDICT: ("item", "skill"), ERROR: ("item", "mistake", "skill"),
                                                 SAMPLE: ("skill",)}
+
+
+BY_CODE: Final[str] = "code"                 # the kernel's actor of what code writes
+_SPEAKING: Final[str] = "speaking"
+
+
+def before_review(e: EvidenceRecord) -> bool:
+    return e.evidence_kind == NOT_FOLLOWED or (
+        e.evidence_kind == VERDICT and e.fields.get("skill") == _SPEAKING and e.envelope.actor == BY_CODE)
 
 
 @dataclass(frozen=True)

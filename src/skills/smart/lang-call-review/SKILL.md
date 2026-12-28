@@ -5,7 +5,7 @@ project_types: [learning]
 ---
 # The call review
 
-A call is the only place where the course hears the learner speak, and this run is the only one that judges it whole.
+A call is the only place where the course hears them speak, and this run judges it whole.
 What you record now decides which words come back, how their speaking is judged and what the next lessons work on; the
 rest is lost. How to read the file and write the evidence stands above it.
 
@@ -31,7 +31,8 @@ results.
 
 **What they said besides.** The best of it came unhelped and whole: a sample of their speech. A mistake is an error,
 with the right form in its `note` and, when the page of typical mistakes has it, its id there as `mistake`. A form
-Lelik had said before in the call is no mistake of theirs. Lelik hears what this text does not show, so where he asked
+Lelik had said before in the call is no mistake of theirs. Managing the talk unasked (asking again, for another pace,
+checking) is a `learning:can_do_attempt` at its can-do, `alone`. Lelik hears what this text does not show, so where he asked
 for a word again or mended a sound, the `note` names the word and the sound: his remark, never a result. What they
 surely understood by ear goes there, with no level; where that cannot be told, no note and no answer says that all was
 understood. You alone tell the next lesson the call's story: the `note` of one sample also says who Lelik was, by name,
@@ -47,7 +48,7 @@ passed over a wish, clearly helped or put them off, leave a note.
 
 **The answer** opens with one thing they managed on their own, in their words, and ends with one to try next time.
 Between them stands what they asked for in the call and did not get, or were given wrong: a question to Lelik, words
-they wanted, an explanation. Nobody after you will notice. Give it here, short: the one or two that matter most, each
+they wanted, an explanation. Give the one or two that matter most here, short, each
 in a situation of their own. The others go to `requests`, and a line says that a lesson takes them up. A word whose
 meaning they asked in passing and were told is no such request, and a call they found too full of new words is not
 answered with more of them. Name the phrases you added and say that any can be removed. No count, no list of what

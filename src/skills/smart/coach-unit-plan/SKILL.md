@@ -51,7 +51,8 @@ invented.
    roles and from the order inside the half-level, `client/programme-items/order-<half>` (`client/index.md` has the
    exact names): many forms are named by no can-do, so those alone leave holes. Phrases for the moment come as wholes,
    before their grammar. An item labelled `in_part` is one the learner uses already, with one corner not seen, which its
-   label names if it was noted. It needs a task that calls for that corner, not a lesson that explains the whole.
+   label names if it was noted; to the learner it is "one side shown". It needs a task that calls for that corner, not a
+   lesson that explains the whole. One labelled `said_right` in speaking needs no new teaching, only a check in a later talk.
 
 ## What has to be said aloud
 

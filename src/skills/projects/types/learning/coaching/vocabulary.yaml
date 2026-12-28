@@ -43,12 +43,14 @@ attributes:
     page: levels.md
   # What the learner does with one pack item in one skill; the key is `<item>:<skill>`. A value is not required: a
   # check can be set, or an item excused, before anything is known. `in_part`: right in their own words, with a main
-  # corner of it not seen yet; `check` names that corner (`brick_label.py`).
+  # corner of it not seen yet; `check` names that corner (`brick_label.py`). Whole, by their own words alone, is `known_paper` in
+  # writing and `said_right` in speaking. The labels code counts and those a fold asks for keep to that; the coach's own tool
+  # takes any value of the list in any skill, since no rule there sees the key.
   - key: "learning:item_label"
     layer: belief
     key_kind: keyed_open
     fields:
-      - {name: value, kind: enum, values: [unknown, shaky, in_part, known_paper, known_use, too_early, assumed]}
+      - {name: value, kind: enum, values: [unknown, shaky, in_part, known_paper, said_right, known_use, too_early, assumed]}
       - {name: next_check, kind: date}
       - {name: check}
       - {name: excused, kind: flag}

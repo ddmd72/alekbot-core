@@ -22,6 +22,7 @@ Public interface:
     Mark(number, followed, said, mistakes, helped)  `helped`: of an answer not followed, else ""
     answers_of(text) -> Tuple[CallAnswer, ...]
     numbered_talk(text) -> str
+    replies_of(text) -> Tuple[str, ...]             all that Lelik said up to the first answer, then after each until the next
     read_marks(data, count) -> Tuple[Mark, ...]     `count`: how many answers the talk has. ValueError for any other shape
     marks_sent(marks) -> list                       as a task's payload carries them; [] when they are too long
     marks_from(value) -> Tuple[Mark, ...]           of that; () for any other shape
@@ -94,6 +95,16 @@ def answers_of(text: str) -> Tuple[CallAnswer, ...]:
         else:
             asked = words
     return tuple(found)
+
+
+def replies_of(text: str) -> Tuple[str, ...]:
+    said: List[List[str]] = [[]]
+    for of_learner, words in _talk(text):
+        if of_learner:
+            said.append([])
+        else:
+            said[-1].append(words)
+    return tuple("\n".join(lines) for lines in said)
 
 
 def numbered_talk(text: str) -> str:

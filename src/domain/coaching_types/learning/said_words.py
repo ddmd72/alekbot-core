@@ -14,6 +14,11 @@ A tutor builds on what the learner writes, so their own words come back to them 
 that stands in `own`, what the learner had written before the text that holds it: they did not learn it there. This holds for
 runs alone; one or two words that stand there whole are too few to know whose they are.
 
+What was spoken is judged more mildly (`taken_over`). Two people who talk share the common runs of any talk, a question's first
+words among them, and whoever read the call has said of the form itself whether it was taken over. So code refuses alone only what
+stands in one line nearly whole, `NEARLY` of its words or more in such runs; and a contraction is one word there, or two words
+would pass for three.
+
 A phrase is kept in `words.md` as a note for people: its forms parted by a slash, a gap as "…", a remark in brackets at
 its end. `holds` takes each form that stands on its own and lets the gap hold any words; a slash inside a word
 leaves no form it could be sure of, so nothing is found. A language written without spaces has no words to compare here, so
@@ -24,6 +29,8 @@ Public interface:
     holds(text, phrase) -> bool
     may_hold(text, phrase) -> bool
     copied(text, shown, own=()) -> int      how many of the text's words were read in `shown`; `own`: see above
+    NEARLY
+    taken_over(text, shown, own=()) -> bool         whether something spoken is nearly all out of `shown`
     word_count(text) -> int
     same(phrase, said) -> bool         whether what was said is the kept phrase itself, or one of its forms
 """
@@ -36,11 +43,13 @@ from typing import Final, Iterable, List, Sequence, Set, Tuple
 from ...emphasis import as_read
 
 RUN: Final[int] = 3                          # words in a row: fewer are shared by any two sentences on one thing
+NEARLY: Final[float] = 0.8                   # of the words: four out of five, so a short question of one's own with a common start stands
 _SHORT: Final[int] = 4                       # letters: a shorter word stands inside too many others to be looked for there
 _REMARK: Final = re.compile(r"\s*\([^()]*\)\s*$")
 _FORMS: Final = re.compile(r"\s+/\s+")
 _GAP: Final = re.compile(r"…|\.\.\.|_{2,}")
 _ANY_SLASH: Final = re.compile(r"/")
+_CONTRACTED: Final = re.compile(r"(?<=[^\W\d_])['\u2019\u02bc](?=[^\W\d_])")
 
 
 def _exact(text: str) -> List[str]:
@@ -97,17 +106,29 @@ def _runs(words: Sequence[str]) -> Set[Tuple[str, ...]]:
     return {tuple(words[i:i + RUN]) for i in range(len(words) - RUN + 1)}
 
 
-def copied(text: str, shown: str, own: Iterable[str] = ()) -> int:
-    words, there = _plain(text), _plain(shown)
+def _shared(words: Sequence[str], there: Sequence[str], own: Iterable[Sequence[str]]) -> int:
     if words and (len(words) < RUN and _run_from(there, words, 0) >= 0
                   or not _spaced("".join(words)) and "".join(words) in "".join(there)):
         return len(words)
-    runs = _runs(there).difference(*(_runs(_plain(said)) for said in own))
+    runs = _runs(there).difference(*(_runs(said) for said in own))
     read: Set[int] = set()
     for i in range(len(words) - RUN + 1):
         if tuple(words[i:i + RUN]) in runs:
             read.update(range(i, i + RUN))
     return len(read)
+
+
+def copied(text: str, shown: str, own: Iterable[str] = ()) -> int:
+    return _shared(_plain(text), _plain(shown), map(_plain, own))
+
+
+def _spoken(text: str) -> List[str]:
+    return _plain(_CONTRACTED.sub("", as_read(text)))
+
+
+def taken_over(text: str, shown: str, own: Iterable[str] = ()) -> bool:
+    words = _spoken(text)
+    return bool(words) and _shared(words, _spoken(shown), map(_spoken, own)) >= NEARLY * len(words)
 
 
 def word_count(text: str) -> int:

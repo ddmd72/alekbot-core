@@ -55,8 +55,9 @@ except for their import paths, but for the first group (P16a):
   for the next lesson, and what happened in it), `call_tries.py` (when a failed review is tried again),
   `call_unread.py` (code's marks of a call nobody has read, and what the coach is told of it), `call_steps.py` (the task
   of an intake's call, as the coach wrote it), and for the reading of a call before its review `call_marks.py` (the
-  marks of the learner's answers) and `call_reading_texts.py` (what the reader is asked). The service half is
-  `call_read_task.py` and `call_desk.py`, below.
+  marks of the learner's answers) and `call_reading_texts.py` (what the reader is asked), and for its bricks
+  `call_talk_read.py` (the call as a talk) and `call_brick_texts.py` (what that reader is asked). The service half is
+  `call_read_task.py`, `call_bricks.py` and `call_desk.py`, below.
 - **What a course computes and shows** (P16e): `word_lists.py` (the learner's three lists, learnt, under review and
   next, each defined once; the words of a day: the round, the one easy word of a quiet day, another each day (with none
   due, `practice.py` gives one phrase of a recent lesson), the stuck ones; how the words go: due, due some days ago,
@@ -111,7 +112,10 @@ except for their import paths, but for the first group (P16a):
   it (registered with `fold_writes.py`, and not among `KINDS`, which `FOLD.md` offers the fold); `brick_label.py` sets the label
   by rule from the mark and all answers on record. Its docstring is the table: a right answer never lowers a label. The
   label value `in_part` says right in their own words with a main corner not seen yet, and `check` holds that corner. It is
-  not among `KNOWN`; the map's count takes it for not new and still in need of a place, while what is whole in writing (`known_paper`) needs none.
+  not among `KNOWN`; the map's count takes it for not new and still in need of a place, while what is whole in writing (`known_paper`) needs none,
+  unless speaking holds the brick as `unknown` or `shaky`. The learner hears of `in_part` as "one side shown" (the line MARKS says so to the tutor).
+  Whole has a name in each skill (`lesson_rule.WHOLE_IN`): `known_paper` in writing, `said_right` in speaking, which settles nothing for
+  writing. The count and the fold's judge keep each to its skill; the tutor's `coaching` tool does not, since the kernel's `ValueRule` is not given the key. The judges take the skill as a parameter, writing unless said.
   With a lesson open the summary names the corner of what its line or its plan works on (`strands.lesson_forms`), so that a task can call for it. What the judges share is
   `fold_judging.py`. The records count for the cards as any answer does: a brick read as right in writing and missed in
   one call brings `mistake-only-in-the-transcript`, in an assessment too. The path over the store is `test_assessment_read.py`.
@@ -453,7 +457,23 @@ the project has a programme; before that a call, its file and its review are wha
   marks too long to send are left out. A reading that fails, or a record not written, never costs the review: it is
   queued anyway (with no marks when the reading gave none) and the reading tries again by itself after `READ_WAITS_S`,
   writing records only. What is on record of a call is not written again. These records come before the review, so they
-  show no review and no answer of an open lesson, and are not what an earlier review left.
+  show no review and no answer of an open lesson, and are not what an earlier review left (`call_evidence.before_review`,
+  the verdicts of the next point too).
+- **A call of the intake is read for its bricks beside the marks** (`call_bricks.py`;
+  [`decisions/call_bricks_read_from_the_call.md`](../../04_solution_strategy/decisions/call_bricks_read_from_the_call.md)): the same
+  list, judge and label rule as for a finished sitting, over the call as a talk of its own (`call_talk_read.py`), with the skill
+  `speaking`. Each part of the list is a request to the same agent, all at once. The verdicts quote the call's file by place, dated by
+  the call's day; the labels are `<item>:speaking`. A form Lelik said earlier in the call, or the coach wrote in the chat that day
+  before it, is copied, and so is what he said in an earlier call of that day that is on record by then: the chat is read from the session and the fold archives (`services/coaching/day_talk.py`), and a day whose
+  beginning is not found is no day to judge by, so nothing is asked and the next try comes. Neither reading's failure costs the other
+  or the review; the next try's body says what is `left`. Code refuses a right quote as shown only when nearly all of it stands in one
+  earlier line (`said_words.taken_over`; writing keeps `copied`, any run of three words), and of less the reader's own `copied` decides.
+  A brick shown whole over one free quote is `in_part` with the corner "a second sentence of their own". A reading that comes through only on a late try fills the map after the plan
+  of the course may have been made. One slip is one miss: an error the review records over words the reading called wrong for the same brick
+  counts once (`fold_gaps.each_slip_once`), and a slip with no id blocks no right brick of the same spoken sentence.
+- **The review of a lesson's call counts the labels in speaking anew** (`brick_label.recounted`, `CallBricks.recount`), those that are
+  there and only from what it wrote: it makes no label, and never `said_right`, since nobody saw the corners; `known_use` is
+  left to the tutor. Right answers from before a miss of a later day move no label in speaking, there or in a late reading.
 - **A review that fails is tried again**, three tries, the later ones about 2 and 15 minutes after the first
   (`call_tries.py`), so it may come while a lesson runs or after one. What it writes is dated by the call's day and
   belongs to the lesson the kept file names; a lesson open in the chat stays open. The kernel drops a quote it holds
@@ -644,7 +664,7 @@ named by no anchor: how what Lelik plays in a call is written. It says what Leli
 what the review judges by, whom he plays, in what mood and why, what may be looked for and taught by kind of thing, how
 he talks to this learner, and that the learner's task and the sheet are one decision; `coach-unit-plan` and `coach-lesson`
 point to it; `FOLD.md` and `lang-call-review` do not, and state themselves what they need of it for a sheet. Its last
-part says how the task of an assessment's call is written (`call_steps`), and `coach-intake` points there. A unit's plan writes no scene: `coach-unit-plan` says what the lessons
+part says how the task of a call of the intake is written (`call_steps`), and `coach-intake` points there. A unit's plan writes no scene: `coach-unit-plan` says what the lessons
 bring to their calls and in what order, and a line may say in `call_gives` what its call is to show; `coach-unit-map`
 has each unit name what of its task is said aloud. `coach-lesson` has each evening begin with a plan of the lesson's own
 (`lesson_plan`): the unit's plan does not know who came, so the text says what to weigh (how the learner comes, the

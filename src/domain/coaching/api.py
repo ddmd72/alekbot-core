@@ -35,6 +35,7 @@ from .names import (COMMON_TEXT, MAX_EVIDENCE_NOTE, PACK_COPY_AT_FRAME, PACK_COP
                     STOPPED, STOPPED_FIELD, STOPPED_WORDS_FIELD, TRIAL_LINE, CheckProgress, EntryStatus, Flag, Outcome,
                     PartStands, Practice)
 from .pages import page_lines, type_page
+from .quote import find_quote
 from .records import EvidenceRecord, PlanRecord, SittingLine, SittingRecord, ValueRecord
 from .run import CoachingRun
 from .run_kind import RunKind
@@ -62,5 +63,5 @@ __all__ = [
     "StateView", "StepUse", "StepsSpec", "StoredPack",
     "SummarySection", "TRIAL_LINE", "TalkReading", "TalkRequest", "TypeData", "TypeDescriptor", "TypeFact", "TypeFactKind", "TypeFacts", "TypeFold",
     "TypeServices", "TypeStep", "TypeStepKind", "ValueRecord", "ValueRule", "Verdict", "Views", "Vocabulary", "WriteAnswer",
-    "agreed_days", "agreed_on", "covers", "missing_things", "modality_refusals", "nameable", "owes", "owes_alone", "page_lines", "parse_vocabulary", "plan_schema", "result_of", "same_line", "silence", "sitting_numbers", "span_end", "type_page", "with_line_rule",
+    "agreed_days", "agreed_on", "covers", "find_quote", "missing_things", "modality_refusals", "nameable", "owes", "owes_alone", "page_lines", "parse_vocabulary", "plan_schema", "result_of", "same_line", "silence", "sitting_numbers", "span_end", "type_page", "with_line_rule",
 ]
