@@ -11,6 +11,9 @@ so the same turn run again finds each piece by what it is about, never one piece
 **The sheet of the lesson's call** (`call_sheet`, `lesson_sheet.py`) is handed on as it came too, for the desk to read against
 the ids it knows. A piece with nothing in it is none.
 
+**The task of an intake's call** (`call_steps`, `call_steps.py`) is one text, taken with its line breaks, which are part of it. One that
+only says that there is none, as a model fills in an optional parameter, is none: a call would play it.
+
 **The lesson's plan** (`lesson_plan`) is the kernel's piece of a tool, `sitting_plan.plan_schema`: it is handed on as it
 came, and what does not hold in it the kernel says. Here it is only told whether one was sent at all: a piece with nothing
 in it is none, since a model may fill in an optional parameter empty. What stands in the tool's own `plan`, of a topic
@@ -20,7 +23,7 @@ This module holds the shape and the parse of one op, waiving the one-public-clas
 
 Public interface:
     LESSON_OP, ACTIONS (OPEN, RECORD, CLOSE, REPORT), the parameters' names
-    LessonCall(action, line, day, fields, why, plan, asked, sheet)
+    LessonCall(action, line, day, fields, why, plan, asked, sheet, steps)
     parse_lesson(args, today) -> LessonCall | str          why it does not read
     says_none(text) -> bool                                whether a text says "none", and nothing narrower
     names_none(text) -> bool                               the same of a line's homework or a record's: it may go on
@@ -38,6 +41,7 @@ from typing import Any, Dict, Final, Iterable, List, Mapping, Optional, Tuple, U
 
 from ...coaching.api import NEXT_LINE_FIELD, RAN_FIELD, STOPPED, STOPPED_FIELD, STOPPED_WORDS_FIELD
 from . import lesson_texts as texts
+from .call_steps import STEPS_FIELD
 from .lesson_rule import CUT_SHORT, SHEET_FIELD, YES
 from .vocabulary import HOMEWORK_DONE, PACKAGE
 
@@ -48,6 +52,7 @@ ACTION_PARAM, LINE_PARAM, EVIDENCE_PARAM = "action", "line", "evidence"
 LINE_RAN_PARAM, HOMEWORK_PARAM, DAY_PARAM, WHY_PARAM = "line_ran", "homework", "day", "why"
 PLAN_PARAM: Final[str] = "lesson_plan"
 SHEET_PARAM: Final[str] = SHEET_FIELD
+STEPS_PARAM: Final[str] = STEPS_FIELD
 ASKED_ONCE: Final[str] = "asked_once"          # the one-time question asked (`ask_once.py`); the record's field too
 MESSAGE_PARAM: Final[str] = "homework_message"
 _OBSERVE_KEYS: Final[Tuple[str, ...]] = ("kind", "fields", "quote", "note", "about", "why")
@@ -60,7 +65,7 @@ class LessonCall:
     reports (`ran`, `stopped`, `stopped_words`, `homework`, `next_line`, each only when given), its reason, and the
     lesson's plan or a change of it as it came (None: none was sent); `asked`: the one-time question it says was asked, as
     it names it ("": none), which the desk turns into the field of the record; `sheet`: the
-    sheet of the lesson's call as it came (None: none was sent)."""
+    sheet of the lesson's call as it came (None: none was sent); `steps`: the task of an intake's call ("": none was sent)."""
 
     action: str
     line: str
@@ -70,6 +75,7 @@ class LessonCall:
     plan: Optional[Mapping[str, Any]] = None
     asked: str = ""
     sheet: Optional[Mapping[str, Any]] = None
+    steps: str = ""
 
 
 def _text(args: Mapping[str, Any], name: str) -> str:
@@ -108,7 +114,7 @@ def parse_lesson(args: Mapping[str, Any], today: date) -> Union[LessonCall, str]
     asked = _text(args, ASKED_ONCE)
     return LessonCall(action, _text(args, LINE_PARAM).lower(), day, {k: v for k, v in given.items() if v},
                       _text(args, WHY_PARAM), _piece(args, PLAN_PARAM), "" if says_none(asked) else asked,
-                      _piece(args, SHEET_PARAM))
+                      _piece(args, SHEET_PARAM), _steps(args))
 
 
 def _fields(raw: Mapping[str, Any]) -> Dict[str, Any]:
@@ -137,6 +143,11 @@ def says_none(text: str) -> bool:
 
 def names_none(text: str) -> bool:
     return _BEGINS_NONE.match(text) is not None or says_none(text)
+
+
+def _steps(args: Mapping[str, Any]) -> str:
+    sent = _text(args, STEPS_PARAM)
+    return "" if _BEGINS_NONE.match(sent) or not any(c.isalnum() for c in sent) else sent
 
 
 def wants_none(message: str) -> bool:

@@ -147,6 +147,9 @@ ENQUEUE_PAYLOADS: Dict[str, dict] = {
     "coaching_kept_text": {"user_id": "u1", "slug": "demo-project", "sitting": "2027-03-08:learning:lesson:1"},
     # One look at a folded talk as `TalkReadQueue` enqueues it, by the fold's key (COACHING_PLATFORM_RFC §5.7, hook 10).
     "coaching_talk_read": {"user_id": "u1", "slug": "demo-project", "generation": 1, "key": "1", "look": 1, "tries": 0},
+    # The reading of a course's sent call as `TutorCallService` enqueues it, before the review (COACHING_PLATFORM_RFC §5.6.2).
+    "coaching_call_read": {"user_id": "u1", "slug": "demo-project", "attempt": 1,
+                           "path": "projects/demo-project/calls/call-2026-11-02-0900-0a1b2c3d.md"},
 }
 
 # A retired type's body that a live scheduler job still posts though the script no longer names the job (it would bring
@@ -265,6 +268,9 @@ MATRIX: Dict[str, Expect] = {
     "coaching_kept_text": Expect(200, {"skipped": "nothing_kept"}, log="2027-03-08:learning:lesson:1: {'skipped': 'nothing_kept'}"),
     # The reading of a folded talk (§5.7, hook 10): no such project is stored, so it reads nothing and calls no model.
     "coaching_talk_read": Expect(200, {"skipped": "no_such_programme"}),
+    # The reading of a sent call (§5.6.2): no such project is stored, so it reads nothing and queues no review.
+    "coaching_call_read": Expect(200, {"status": "skipped"},
+                                 log="[CallRead] u1/demo-project: the project is gone or closed; nothing run"),
     "owner_inbox_prepare": Expect(200, {"status": "no_item"}, log="[OwnerInbox] id=i1 prepare: no such item"),
     "owner_inbox_process": Expect(200, {"handed": 0, "not_started": [], "locked": [], "errors": ["no_such_type"]},
                                   log="[OwnerInbox] type=no_such_type user=u1 run: the type is not registered"),

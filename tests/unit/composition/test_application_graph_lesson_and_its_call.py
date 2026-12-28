@@ -22,10 +22,10 @@ from src.domain.owner_inbox import OwnerInboxItem
 from tests.support.clock_instants import pin_datetime
 from tests.support.prod_graph import ACCOUNT_ID, USER_ID
 from tests.support.scripted_llm import tools
-from tests.unit.composition.test_application_graph_learning_calls import REVIEW, _block, _planned, _rung
+from tests.unit.composition.test_application_graph_learning_calls import _block, _planned, _rung
 from tests.unit.composition.test_application_graph_learning_course import (  # noqa: F401  (open_chats is a fixture)
     ROOM, _Chats, _reply, _said, open_chats)
-from tests.unit.composition.test_application_graph_learning_runs import _bodies
+from tests.unit.composition.test_application_graph_learning_runs import _reviews
 from tests.unit.web.test_voice_web_call_app import MemoryStore
 
 pytestmark = pytest.mark.slow       # builds and starts the production graph
@@ -99,7 +99,7 @@ async def _kept(chats: _Chats) -> List[OwnerInboxItem]:
 
 async def _reviewed(chats: _Chats, ran: str = "yes") -> Any:
     """The queued review of the one sent call reads it, says how it went, and answers; the request it was given."""
-    [body] = _bodies(REVIEW)
+    [body] = await _reviews(chats)
     chats.requests.clear()
     chats.script.extend([_lesson("close", line_ran=ran, evidence=[
         {"kind": "verdict", "quote": HEARD, "fields": {"item": "G01", "skill": "speaking", "verdict": "right"}}]),
@@ -170,7 +170,7 @@ async def test_a_call_broken_off_and_gone_on_with_is_read_as_one(open_chats):  #
     _, opening = await _rung(chats)
     await _ended(chats, opening, "t1", "Marker before the break", ago=9)
     [request] = await chats.say("It broke off")
-    assert "not sent" in _said(request) and len(await _kept(chats)) == 1 and _bodies(REVIEW) == []
+    assert "not sent" in _said(request) and len(await _kept(chats)) == 1 and await _reviews(chats) == []
 
     given, opening = await _rung(chats)
     assert any(SCENE in line for line in _block(given)) and TUTOR_BLOCK_NAME in given

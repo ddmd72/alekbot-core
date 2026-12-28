@@ -14,10 +14,15 @@ would otherwise be cut in half with the pair they belong to, and without the quo
 closest window, where this match must refuse all but an exact one, and its fold keeps diacritics. So the span is
 copied here, the same characters the match covers.)
 
+Code that reads a file itself knows the place and needs no search (`quote_at`): what it keeps is a span of the file all the
+same, also where the same words stand twice in it. Nothing a model sends goes that way (`write_ops._place`).
+
 Public interface:
     QuoteSpan(start, end, text)                           the place as written, and the words as read
     find_quote(text, quote, in_file=False) -> QuoteSpan | str    where the quote is in `text`, or why it is refused
-    NO_MATCH, TWO_MATCHES, EMPTY_QUOTE                    the refusals; NO_FILE_MATCH, TWO_FILE_MATCHES of a file's text
+    quote_at(text, start, end) -> QuoteSpan | str         the words that stand there
+    NO_MATCH, TWO_MATCHES, EMPTY_QUOTE                    the refusals; NO_FILE_MATCH, TWO_FILE_MATCHES of a file's text;
+                                                          NO_PLACE of a place that holds no words
 """
 from __future__ import annotations
 
@@ -33,6 +38,7 @@ TWO_MATCHES = "the quote is in the client's words of this turn more than once; q
 NO_FILE_MATCH = "the quote is not in the client's words of the file this run reads"
 TWO_FILE_MATCHES = "the quote is in the client's words of the file this run reads more than once; quote more of it"
 EMPTY_QUOTE = "the quote has no words"
+NO_PLACE = "the place named in the file holds no text"
 _WORD = re.compile(r"\S+")
 _NON_WORD = re.compile(r"[^\w]+")
 _QUOTED = re.compile(r'["«»“”„]*([^"«»“”„]+)["«»“”„]*([.,;:]?)')       # quotation marks at the edges alone
@@ -77,4 +83,11 @@ def find_quote(text: str, quote: str, in_file: bool = False) -> Union[QuoteSpan,
         return TWO_FILE_MATCHES if in_file else TWO_MATCHES
     first = starts[0]
     start, end = words[first][1], words[first + size - 1][2]
+    return QuoteSpan(start, end, _as_kept(text[start:end]))
+
+
+def quote_at(text: str, start: int, end: int) -> Union[QuoteSpan, str]:
+    """The span of `text` from `start` to `end`; refused when it is no place in it or nothing stands there."""
+    if not 0 <= start < end <= len(text) or not text[start:end].strip():
+        return NO_PLACE
     return QuoteSpan(start, end, _as_kept(text[start:end]))

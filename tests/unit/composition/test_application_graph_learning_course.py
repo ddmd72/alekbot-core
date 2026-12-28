@@ -100,6 +100,9 @@ class _Chats:
         self.sent = 0
 
         async def answer(adapter: Any, request: LLMRequest) -> LLMResponse:
+            if "has had a voice call with a tutor" in str(request.system_instruction):     # the reader of a sent call
+                return text(json.dumps({"answers": [
+                    {"n": 1, "followed": "yes", "helped": "nothing", "said": "alone", "mistakes": []}]}))
             if not request.tools:            # the Router's triage: to Smart; the card ranker's: no answer it can read
                 return text('{"metadata": {"task_complexity": "deep_reasoning"}}')
             self.requests.append(request.model_copy(deep=True))

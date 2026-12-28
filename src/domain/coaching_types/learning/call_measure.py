@@ -36,8 +36,12 @@ HEARD_ALONE: Final[str] = "To hear how the learner speaks on their own, without 
 MEASURE_FRAMING: Final[str] = (
     "measure says that this call is there to hear how the learner speaks and not to teach: from what they do alone in the "
     "task the project decides what they are taught next, so a word, a form or a correction of yours would make the answer "
-    "yours and the decision wrong. Nudges, models and corrections wait for another call. Repeat or rephrase your "
-    "own question as often as they need, leave their mistakes unmended, and let them search, go round a word or leave it. "
+    "yours and the decision wrong. Nudges, models and corrections wait for another call. When they did "
+    "not follow you, say your question once more in simpler words, those the step gives when it gives some, and then once in "
+    "easier words of your own; then go on. Never translate, also where talk or how_to_talk speaks of their own language; offer "
+    "no answers to choose from; do not finish their sentence or say it back put right. When they break off in the middle, give "
+    "back their last word or a short sound, and ask nothing new. Leave their mistakes unmended, and let them search, go round "
+    "a word or leave it. "
     "Tell them once, as it begins, that this one is theirs to do alone, so that your holding back is not taken for coldness. ")
 
 _SKILLS: Final[Dict[Measure, str]] = {Measure.INTAKE: "coach-intake", Measure.CHECK: "coach-block-check",
@@ -46,7 +50,7 @@ _JUDGED: Final[Dict[Measure, str]] = {
     Measure.INTAKE: "how the learner speaks before the course is planned. Judge the call as a whole: record what "
                     "came of it as that text asks for a speaking sample, and say in the note of the sample the "
                     "half-level their speech held at and what in it showed that, since the coach makes the level "
-                    "of speaking from these notes. The task names three things they were to do. Each that they "
+                    "of speaking from these notes. The task says in its steps what they were to do. Each that they "
                     "really tried is also a learning:can_do_attempt, by the id of the can-do of speaking in "
                     "client/programme-items/ that comes nearest at that half-level, not_done too; one with no "
                     "can-do near it, or that never came up, gets none. These tell the lessons what to practise "

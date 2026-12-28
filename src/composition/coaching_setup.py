@@ -17,6 +17,7 @@ that calls it is built.
 | `learning_call_course` | what a tutor call takes from its course (P16g): the kernel's small read of the programme, turned into Learning's `CallCourse`; None while Learning is not registered | `build_tutor_calls` |
 | `learning_call_mark` | how a sent call stands whose review failed (`call_unread.py`), for one the learner sends again; no call is marked while Learning is not registered | `build_tutor_calls` |
 | `learning_course_cutoff` | the hour the day of a sent call's course ends at (P16g), None for a project that is no course; None itself while Learning is not registered | `TutorCallReviewTask` |
+| `learning_call_language` | the language of a sent call's course, for the reader that marks the call | `tutor_call_setup.build_course_calls` |
 | `build_words_ledger` | `learner_record`'s writes and reads (`WordsLedgerService`), over the workspace store and the registry guard | Learning's tool handler (hook 1) |
 | `learning_run_hooks` | hooks 1 and 2: `learner_record`'s declaration for a project with Learning's registries; its handler bound to the run (the voice tutor's binding on the owner's turn, a spoken turn's word results refused) and a spoken turn's note as the summary | Smart (`ProjectRunHooks`) |
 | `learning_feed` | hook 6: a tutor call bound to an open Learning project gets the project's block, its opening and, for a course, its three lists as call-local tools | `VoiceCallSetupService` |
@@ -87,6 +88,7 @@ from ..domain.coaching_types.learning.boxes import LESSON
 from ..domain.coaching_types.learning.assessment import assessment_going_on
 from ..domain.coaching_types.learning.call_course import CALL_ATTRIBUTES, PHRASES_PART, CallCourse, call_course
 from ..domain.coaching_types.learning.call_evidence import RECORDED_FIELD, held_pieces
+from ..domain.coaching_types.learning.call_steps import steps_in_force
 from ..domain.coaching_types.learning.descriptor import descriptor as learning_descriptor
 from ..domain.coaching_types.learning.kept_call import SHEET_OPENED, TASK_FIELD, CallTask, opened_from
 from ..domain.coaching_types.learning.learner_record_texts import (LEARNER_RECORD_TOOL, SPOKEN_TURN_FACTS,
@@ -102,13 +104,14 @@ from ..domain.coaching_types.learning.strands import voice_tutor
 from ..domain.coaching_types.learning.tutor_call_review_texts import TUTOR_CALL_RUN_ORIGIN
 from ..domain.coaching_types.learning.tutor_lesson_opening import OPENING_FIELD
 from ..domain.coaching_types.learning.typical_mistakes import TYPICAL_MISTAKES_PAGE, for_the_fold
-from ..domain.coaching_types.learning.vocabulary import CALL_RESULT, GAP_ANSWER, ITEM_LABEL, LANGUAGE
+from ..domain.coaching_types.learning.vocabulary import CALL_RESULT, GAP_ANSWER, ITEM_LABEL, LANGUAGE, OTHER
 from ..domain.project import Project, ProjectExecutionSetting
 from ..domain.project_packages import ProjectPackages
 from ..domain.project_turn_keys import RUN_FILE_KEY, run_file_of
 from ..domain.project_template import COACHING_CLASS, ProjectType, TemplateError
 from ..domain.skill import Skill
 from ..domain.user import PerformanceTier
+from ..domain.voice_language_pair import LANGUAGE_NAMES
 from ..domain.voice_mode import VoiceMode
 from ..infrastructure.coaching.coaching_tool import build_coaching_declaration, make_coaching_handler
 from ..infrastructure.coaching_types.learning.learner_tool import (
@@ -577,19 +580,22 @@ async def _nothing() -> Tuple[Any, ...]:
     return ()
 
 
-async def _intake_calls(store: CoachingStorePort, user_id: str, slug: str) -> int:
-    """How many calls of the intake under way were read: their results since the latest epoch began, which an intake opens.
-    A call that is still being read is not among them."""
+async def _intake_so_far(store: CoachingStorePort, user_id: str, slug: str) -> Tuple[int, str]:
+    """Of the intake under way, which the latest epoch began with: how many of its calls were read, by their results (a call
+    that is still being read is not among them), and the task the coach wrote last for them. The meetings are read whole,
+    since a text may stand on one of any day: from before a long pause, or told of later (`call_steps.py`)."""
     epoch = await latest_epoch(store, user_id, slug, date.min)
     if epoch is None:
-        return 0
+        return 0, ""
     began = epoch.envelope
-    results = (await store.evidence_since(user_id, slug, began.on, (CALL_RESULT,))).records
-    return sum((r.envelope.on, r.envelope.at) > (began.on, began.at) for r in results)
+    results, sittings = await asyncio.gather(store.evidence_since(user_id, slug, began.on, (CALL_RESULT,)),
+                                             store.sittings_since(user_id, slug, date.min))
+    return (sum((r.envelope.on, r.envelope.at) > (began.on, began.at) for r in results.records),
+            steps_in_force([s for s in sittings.records if s.box == LESSON], began.at))
 
 
-async def _no_calls() -> int:
-    return 0
+async def _no_intake() -> Tuple[int, str]:
+    return 0, ""
 
 
 def learning_call_course(registry: CoachingRegistry, store: CoachingStorePort,
@@ -608,14 +614,14 @@ def learning_call_course(registry: CoachingRegistry, store: CoachingStorePort,
         if now is None:
             return None
         coming = (now.coming.at, now.coming.fields) if now.coming is not None else None
-        phrases, held, intake_calls = await asyncio.gather(
+        phrases, held, (intake_calls, intake_steps) = await asyncio.gather(
             reader.part(user_id, slug, now.facts, PHRASES_PART) if coming is not None and coming[1].get("items") else _nothing(),
             calls(user_id, slug) if calls is not None else _nothing(),
-            _intake_calls(store, user_id, slug) if assessment_going_on(now.facts) else _no_calls())
+            _intake_so_far(store, user_id, slug) if assessment_going_on(now.facts) else _no_intake())
         return call_course(now.facts, now.active, coming, now.sittings, held, running=now.running, phrase_records=phrases,
                            spent=(now.spent.entry, now.spent.outline) if now.spent is not None else None,
                            named={**dict(things.index(now.facts, LEVELS[-1])), **things.tasks(now.facts)}, versions=now.versions,
-                           intake_calls=intake_calls)
+                           intake_calls=intake_calls, intake_steps=intake_steps)
 
     return course
 
@@ -659,6 +665,19 @@ def learning_course_cutoff(registry: CoachingRegistry,
         return hour if await store.read_root(user_id, slug) is not None else None
 
     return cutoff
+
+
+def learning_call_language(registry: CoachingRegistry, store: CoachingStorePort) -> Callable[[str, str], Awaitable[str]]:
+    """The language a course teaches, by its English name, for the reader of a sent call; "" where no programme says."""
+    summary = learning_course_summary(registry, store)
+
+    async def language(user_id: str, slug: str) -> str:
+        course = await summary(user_id, slug)
+        if course is None:
+            return ""
+        return course.own_name if course.language == OTHER else LANGUAGE_NAMES.get(course.language, course.language)
+
+    return language
 
 
 def build_words_ledger(store: Optional[WorkspaceStorePort],

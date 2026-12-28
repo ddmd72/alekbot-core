@@ -34,6 +34,7 @@ every counter `apply` moved); its answer, an `Applied`, rides `CommitWrites.answ
   | The run has | `quote` | Source, and what is stored |
   |---|---|---|
   | a file (`file_text`) | given | `file_quote`: the span it matches in the file (`quote.py`), the file's id |
+  | a file | code's own write names the place (`span`) | `file_quote`: that span, also where its words stand twice |
   | a file | left out | refused: the file is not the client's turn, and never stored whole |
   | no file, the turn's words | given | `turn_quote`: the span it matches in the turn, the turn, its modality |
   | no file, the turn's words | left out | `turn`: the turn's words whole, the turn, its modality |
@@ -138,7 +139,7 @@ from .plan_run_texts import PLAN_SITTING_OPEN
 from .plan_check import (CheckLog, Triggers, failed_gate, frame_in_force, gate_of, in_force_problem, mark_end,
                          milestones_at_save, programme_of, second_unit_problem)
 from .projection import DocName, ProjectionDoc
-from .quote import find_quote
+from .quote import find_quote, quote_at
 from .records import (EpochRecord, EvidenceRecord, EvidenceSource, NoteRecord, PackCopy, PlanFinding, PlanRecord,
                       SittingRecord, ValueRecord)
 from .references import RESOLVED, cited_ids, resolved
@@ -160,6 +161,7 @@ REPLAN_WHY = "the programme plan that came into force is not the version the uni
 UNCHECKED_ENDED_WHY = "every finding of the unit plan's check is answered and none was accepted"
 TAKEN_WHY = "the re-plan took this trigger up"
 _NAMES_NEAR: Final[int] = 5       # of the attributes declared, those a refusal of an unknown one names
+PLACE: Final[str] = "span"         # the argument by which code's own write of a file's words names their place
 EPOCH_OPENED_WHY = "the programme was bound for {step}, a step that opens an epoch"
 
 
@@ -752,6 +754,15 @@ def _standing(held: Iterable[EvidenceRecord], turn: str, same: Tuple[Any, ...]) 
     return next((e.envelope.id for e in held if _told(e, turn) == same), None)
 
 
+def _place(args: Mapping[str, Any], run: CoachingRun) -> Optional[Tuple[int, int]]:
+    """Where in the run's file code says the quote stands (`span`: start and end), for code's own writes alone; of anyone else
+    the argument is not looked at, so their quote is still found by its words, once."""
+    span = args.get(PLACE)
+    if run.actor != Actor.CODE.value or not run.file_text or not isinstance(span, (list, tuple)):
+        return None
+    return (span[0], span[1]) if len(span) == 2 and all(type(n) is int for n in span) else None
+
+
 def _prepare_observe(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepared, str]:
     args = item.args
     kind_id = str(args.get("kind") or "").strip()
@@ -762,8 +773,8 @@ def _prepare_observe(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prep
     run = ctx.run
     if kind.by_code and run.actor != Actor.CODE.value:
         return texts.attribute_by_code(kind_id)
-    quote = str(args.get("quote") or "").strip()
-    if run.file_text and not quote:
+    quote, place = str(args.get("quote") or "").strip(), _place(args, run)
+    if run.file_text and not quote and place is None:
         return texts.FILE_NEEDS_QUOTE
     if not run.file_text and not run.turn_text.strip():
         return texts.TURN_TEXT_MISSING
@@ -790,7 +801,8 @@ def _prepare_observe(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prep
         problems.append(texts.source_by_refused(kind_id, by, named, source, taken))     # the wider answer would mislead
     span: Optional[Tuple[int, int]] = None
     words = run.file_text or run.turn_text
-    found = find_quote(words, quote, in_file=bool(run.file_text)) if quote else None
+    found = (quote_at(words, *place) if place is not None else
+             find_quote(words, quote, in_file=bool(run.file_text)) if quote else None)
     problems += [found] if isinstance(found, str) else []
     if problems:
         return texts.fields_refused(problems)

@@ -46,7 +46,7 @@ from src.services.coaching_types.learning.tutor_call_service import TutorCallSer
 from src.domain.coaching_hooks import FeedHook, no_fold_writes, no_talk_leaves
 from src.services.coaching_types.learning.course_choice_service import CourseChoiceService
 from src.services.voice_bound_project import VoiceBoundProject
-from src.composition.coaching_checker_setup import build_plan_checker, build_talk_reader
+from src.composition.coaching_checker_setup import build_call_reader, build_plan_checker, build_talk_reader
 from src.composition.coaching_engine_setup import CoachingEngine, build_coaching_reads, build_coaching_wiring
 from src.composition.coaching_setup import StoredPacks, coaching_export, coaching_fold_records, coaching_fold_writes, learning_feed, with_client_root
 from src.composition.file_delivery_setup import FileDelivery, build_file_delivery
@@ -598,7 +598,7 @@ def _build_worker_handler(db_client: Any, env_config: EnvironmentConfig, *, cont
             project_keepalive=build_project_keepalive(projects=projects, factory=agents.factory),
             owner_inbox=owner_inbox, geoip_download=geoip_download, coaching=coaching,
             plan_checker=build_plan_checker(agents.factory, container.skill_file_resolver, container.prompt_content_store),
-            talk_reader=talk_reader),
+            talk_reader=talk_reader, call_reader=build_call_reader(agents.factory, container.prompt_content_store)),
     )
 
 

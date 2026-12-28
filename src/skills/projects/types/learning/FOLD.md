@@ -81,7 +81,7 @@ give away what the learner was to find.
 
 **Then what you found:** three findings and guesses at most, those that change most in the next lesson. Each says what
 it is, with the learner's words as they wrote them, and what the next lesson should do about it or leave alone. The
-one sentence that shows it best is enough. What simply works is no finding.
+one that shows it best is enough. What simply works is no finding.
 
 **Then the errands,** if there are any: what the learner has still to be told or asked. Each is one small, concrete
 thing. Whoever writes the next daily message knows of it from here alone, so its own sentence says when: once, in that
@@ -94,8 +94,8 @@ A lesson's homework is its call with Lelik, and `type_records` shows how that st
 
 All of it is read under every message of the next talk and seldom needs more than 350 words. In a lesson cut in the
 middle the open scene comes before all, and of what you found only what helps in the next turns. In one that ended,
-scene and course take a clause, and what you found has the room. Would the tutor act otherwise without the sentence?
-Does the record tell it anyway: a number of answers, a date, a phrase that is due? Name a phrase by its words and a
+scene and course take a clause, and what you found has the room. Would the tutor act otherwise without it?
+Does the record tell it anyway: a number, a date, a phrase due? Name a phrase by its words and a
 part of the plan by its matter; an id only where the tutor must look it up. By the time this is read the lesson may be
 closed for the day: say how far it came, not that it is open.
 
@@ -132,15 +132,15 @@ is left out. What is noted moves the day a phrase comes back and stands under th
 one question more; a false one is believed for weeks, and what the learner cannot do is not taught again.
 
 **What stands wrong is yours too,** since nobody else sees the record whole. A mistake without an id counts for
-nothing, and an item called known is not asked again. So type_records names such gaps by number, and the objects that
-put a record right, the tutor's too; the old one is kept behind yours. Each gap gets one, or your reason why it stays:
+nothing, and an item called known is not asked again. So type_records names such gaps by number, and objects that
+put a record right, the tutor's too; the old one is kept. Each gap gets one, or your reason why it stays:
 that is a true answer, a guessed id a false one.
 
 **So is the end nobody made.** Who falls silent says no goodbye, so the tutor was not called again: the lesson's gap
-asks you why it stopped, for Lelik's sheet and for the learner's task, which code brings them.
+asks you why it stopped, for Lelik's sheet and for the learner's task. On the sheet, `situation` has its hardest
+lines in plainer words too, and each `moment` his nudge when it does not come.
 
-Where the course stands, its plans and the homework as it was given are not yours: the tutor and the learner agree on
-them.
+Where the course stands, its plans and the homework as it was given are not yours.
 
 **Where it goes.** `type_writes` is a key of the fold object itself, beside `sections` and `items`; code takes it
 here, though the general instruction names no such key. Its value is a list of at most twenty objects that rest on

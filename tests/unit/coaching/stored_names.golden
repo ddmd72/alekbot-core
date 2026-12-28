@@ -159,6 +159,7 @@ evidence_kind learning:can_do_attempt
 evidence_kind learning:check_task
 evidence_kind learning:error
 evidence_kind learning:homework_done
+evidence_kind learning:not_followed
 evidence_kind learning:sample
 evidence_kind learning:task_step
 evidence_kind learning:verdict
@@ -441,6 +442,10 @@ value:learning:level_certified.level C1
 value:learning:level_certified.level C2
 value:learning:level_certified.status done
 value:learning:level_certified.status not_done
+value:learning:not_followed.helped nothing
+value:learning:not_followed.helped own_language
+value:learning:not_followed.helped repeated
+value:learning:not_followed.helped simpler
 value:learning:return_pace.value lifted
 value:learning:return_pace.value on
 value:learning:sample.help alone
@@ -650,6 +655,7 @@ field:learning:language value
 field:learning:lesson asked_once
 field:learning:lesson call
 field:learning:lesson call_sheet
+field:learning:lesson call_steps
 field:learning:lesson can_dos
 field:learning:lesson check_tasks
 field:learning:lesson homework
@@ -667,6 +673,9 @@ field:learning:level.speaking value
 field:learning:level.writing value
 field:learning:level_certified level
 field:learning:level_certified status
+field:learning:not_followed answer
+field:learning:not_followed asked
+field:learning:not_followed helped
 field:learning:return_pace value
 field:learning:sample help
 field:learning:sample skill

@@ -6,6 +6,7 @@ about:
   src/services/coaching/
   src/infrastructure/coaching/
   src/agents/coaching_plan_checker_agent.py
+  src/agents/coaching_call_reader_agent.py
 -->
 # Coaching platform
 
@@ -78,6 +79,10 @@ practise: the invitation is reason enough, also between two units, when no next 
 What the client is to do after a sitting does not depend on how the goodbye went. The coach writes it as the sitting ends,
 and it comes as a message of its own once the client has been quiet for a few minutes. If they go on instead, or begin another
 sitting, it waits, or the coach gives it in the talk.
+
+In Learning the client also talks with a voice partner. For a call that finds out how they speak, the coach writes in
+steps what to ask. A call the client sends in is first read whole, to mark where the client did not follow the partner, and then
+reviewed; if that reading fails, the review goes ahead without it.
 
 The larger plans, the way to a goal and the next unit, take minutes to think through. Nobody waits for them: the reply goes
 out, and the coach makes the plan on its own right after, as it also answers what an independent check found in one; with

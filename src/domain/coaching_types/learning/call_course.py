@@ -27,7 +27,7 @@ unit that has no result: what it finds holds at once, and still holds on the way
 
 | The course | The call | Opens with |
 |---|---|---|
-| in the intake, the first or a later one, and not paused | how they speak: three things to do, others in each call of this intake (`INTAKE_TASKS`), the second with a situation of theirs, the third with what they like, when these are recorded | `task`, a measure `intake` |
+| in the intake, the first or a later one, and not paused | how they speak: the steps the coach wrote last in this intake (`call_steps.py`); with none written, three things to do, others in each call of this intake (`INTAKE_TASKS`), the second with a situation of theirs, the third with what they like, when these are recorded | `task`, a measure `intake` |
 | the lesson whose sheet waits owes its call, or a call broken off goes on; in a pause too | its sheet | `sheet` |
 | the unit's lines are all run, its result not written yet, and no call is to come but a debt of an earlier lesson | the unit's final task as the course's map words it; without a map, the next rows | `task`, a measure `unit` |
 | a sheet, but its call is in, or was sent and is being read | the same situation once more | `task` of no line, `repeat` |
@@ -49,7 +49,7 @@ Public interface:
     CALL_ATTRIBUTES                                      the attributes it reads
     PHRASES_PART                                         the part of the pack copy that holds its phrases
     call_course(facts, active, coming, sittings, calls, *, spent, running, phrase_records, named, versions,
-                intake_calls) -> CallCourse
+                intake_calls, intake_steps) -> CallCourse
 """
 from __future__ import annotations
 
@@ -222,9 +222,11 @@ def _with_theirs(task: str, slot: str, entries: Sequence[str]) -> str:
     return task.replace(slot, kept)
 
 
-def _intake_task(facts: Facts, before: int) -> CallTask:
-    """`before`: the calls of this intake that were read. Each call has them do other things, so that together they show
-    more than any one could."""
+def _intake_task(facts: Facts, before: int, steps: str) -> CallTask:
+    """`steps`: what the coach wrote for the calls of this intake, played as it is. With none, each call has
+    them do other things, so that together they show more than any one could; `before`: the calls of this intake that were read."""
+    if steps:
+        return CallTask(steps, None, Measure.INTAKE)
     situation, liked = _situation(facts), _liked(facts)
     task = INTAKE_TASKS[min(before, len(INTAKE_TASKS) - 1)]
     task = task.replace("{refused}", _REFUSED if situation else _REFUSED_BY_A_CLERK)
@@ -282,16 +284,18 @@ def _task(facts: Facts, active: bool, waits: Optional[Waiting]) -> Optional[Call
 def call_course(facts: Facts, active: bool, coming: Optional[CourseLine], sittings: Sequence[SittingRecord],
                 calls: Sequence[HeldCall], *, spent: Optional[SpentUnit] = None, running: bool = False,
                 phrase_records: Iterable[Mapping[str, Any]] = (), named: Mapping[str, str] = _NONE_NAMED,
-                versions: Sequence[PlanRecord] = (), intake_calls: int = 0) -> CallCourse:
+                versions: Sequence[PlanRecord] = (), intake_calls: int = 0,
+                intake_steps: str = "") -> CallCourse:
     """The course as a call takes it. `active`: neither paused nor stopped; `coming`: the line whose lesson comes next;
     `sittings`: the lessons of the look-back, in a pause too; `calls`: how the calls stand that no review has brought in;
     `spent`: the unit in progress when none of its lines is left; `running`: whether a unit is in progress; `phrase_records`:
     the phrases of the course's own copy of its pack; `named`: what an id of a sheet stands for; `versions`: the saved plans of the
-    lessons' units; `intake_calls`: the calls of the intake under way that were read."""
+    lessons' units; `intake_calls`: the calls of the intake under way that were read; `intake_steps`: the task written
+    last in it (`steps_in_force`)."""
     stage, sampled = facts.value(STAGE), active and assessment_going_on(facts)
     of_intake = assessment_going_on(facts) or (stage is not None and stage.envelope.by == _INTAKE)
     waits = None if sampled else sheet_waiting(sittings, calls, versions)
-    task = _intake_task(facts, intake_calls) if sampled else _final(waits, sittings, spent) if active else None
+    task = _intake_task(facts, intake_calls, intake_steps) if sampled else _final(waits, sittings, spent) if active else None
     sheet = waits.opened if task is None and waits is not None and waits.of_lesson else None
     if task is None and sheet is None:
         task = _task(facts, active, waits)

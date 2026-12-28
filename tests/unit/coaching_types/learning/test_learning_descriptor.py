@@ -123,6 +123,7 @@ EVIDENCE_SOURCES = {
     "learning:check_task": ("turn", "file_quote"), "learning:error": ("turn_quote", "file_quote"),
     "learning:homework_done": ("turn",), "learning:call_result": ("file_quote",),
     "learning:call_task": ("file_quote",), "learning:call_pace": ("file_quote",), "learning:call_unread": ("file_quote",),
+    "learning:not_followed": ("file_quote",),
 }
 
 
@@ -133,7 +134,8 @@ def test_the_evidence_kinds_and_where_each_may_come_from():
 
 
 BY_SKILL = tuple(k for k in EVIDENCE_SOURCES if k not in ("learning:homework_done", "learning:call_result",
-                                                                 "learning:call_task", "learning:call_pace", "learning:call_unread"))
+                                                                 "learning:call_task", "learning:call_pace", "learning:call_unread",
+                                                                 "learning:not_followed"))
 
 
 @pytest.mark.parametrize("kind_id", BY_SKILL)
@@ -163,7 +165,7 @@ KINDS = {
     "learning:lesson_length.minutes": "integer", "learning:verdict.pack_version": "integer",
     "learning:can_do_attempt.pack_version": "integer", "learning:task_step.pack_version": "integer",
     "learning:check_task.score": "number", "learning:check_task.max": "number",
-    "learning:check_task.pack_version": "integer", "learning:call_unread.until": "date",
+    "learning:check_task.pack_version": "integer", "learning:call_unread.until": "date", "learning:not_followed.answer": "integer",
     "line.items": "ids", "line.can_dos": "ids", "line.check_tasks": "ids",
     "learning:lesson.items": "ids", "learning:lesson.can_dos": "ids", "learning:lesson.words": "ids",
     "learning:lesson.check_tasks": "ids",
@@ -187,7 +189,7 @@ def test_each_typed_field_keeps_its_kind_and_only_these_have_bounds():
     assert {name: pair for name, pair in bounds.items() if pair != (None, None)} == {
         "learning:lesson_length.minutes": (10, 240), "line.call": (None, 2000), "line.call_gives": (None, 300),
         "line.practice": (None, 2000), "line.talk": (None, 300), "line.to_understand": (None, 600),
-        "line.ask_once": (None, 600)}
+        "line.ask_once": (None, 600), "learning:not_followed.answer": (1, None), "learning:not_followed.asked": (None, 300)}
     assert {name: spec.parted for name, spec in _fields().items() if spec.parted} == {"line.to_understand": ";"}
 
 

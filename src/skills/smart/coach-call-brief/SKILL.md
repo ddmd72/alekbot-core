@@ -1,10 +1,14 @@
 ---
 name: coach-call-brief
-description: "Use in a Learning project whenever the sheet of a lesson's call with Lelik is written or written anew: whom he plays, what the call looks for and teaches, and how he talks to this learner."
+description: "Use in a Learning project whenever you write what Lelik plays in a call: the sheet of a lesson's call, first or anew, or the task of an assessment, the intake's call. Whom he plays, what the call looks for, and how he talks to this learner."
 project_types: [learning]
 programme: true
 ---
-# How the sheet of a call is written
+# How a call with Lelik is written
+
+Two kinds of call are written by this text. A lesson's call teaches and has a sheet, `call_sheet`: all that follows is about it,
+up to the last section. A call of the intake teaches nothing and only finds out: it is an assessment, its task is
+`call_steps`, and the last section says how that is written.
 
 ## What it is for
 
@@ -41,6 +45,9 @@ hints at what is looked for, least of all as a phrase to have ready: read a minu
   that a good try is felt and not only praised. How rough it may be goes by how this learner has borne it so far; not in
   a first call, nor when they are worn out.
 - **The facts**, all that the talk turns on, and whether the two have met before; and one **surprise**.
+- **Plainer words.** For the two or three lines of his that are hardest to follow, the same thing in fewer, easier words of
+  the language they learn, ready to say. Left to himself he asks something new when he was not followed, and nobody learns
+  whether the first thing would have come. Nothing of what is looked for is in them.
 - **The second run**: he plays the scene again with one thing changed, which has them say it anew and not repeat it.
 - **`settled`**: what has been agreed or done when it is over, so that he neither drags it on nor stops at the first
   success.
@@ -50,7 +57,12 @@ hints at what is looked for, least of all as a phrase to have ready: read a minu
 The first try is the learner's; whatever comes after it may be taught. So each thing in `look_for` has its moment: what
 this person does not tell, does not understand or does not grant, so that the learner comes to need it. Lelik never says
 it first, for then it is no longer theirs. Left alone he teaches rules wrongly, so `teach` holds the whole of it: the
-point, the model, and one cue. Whether it stayed, a later lesson finds out. By kind:
+point, the model, and one cue. Whether it stayed, a later lesson finds out.
+
+Each `moment` also says how he nudges when they followed and it still does not come: what this person says or does that
+makes the need sharper. With no nudge at hand he says the thing himself.
+
+By kind:
 
 - *A phrase*: one moment that needs it. Taught: the model, then a sentence of their own, once more in the second run.
 - *A task done, or asking again*: the whole scene, in which he is too fast once, on purpose. Taught: two ways to ask,
@@ -92,3 +104,28 @@ for, else by the table, and the manner by their stage. It has heard nobody.
 Read it as somebody who knows nothing of the course. Is there a person to be, with a reason? Must he guess anything? Can
 what is looked for be read out of it? Think of the least the learner could say and still settle it: if what `call_gives`
 names is not in it, the scene does not need it yet.
+
+## The task of an assessment
+
+In the intake the call is there to find out what they can do alone that you do not know yet. It is no scene to be played
+to its end but a row of steps, since a level rests on several different things tried and not on one.
+
+- **Three people one after another**, with nothing to do with each other: the person, the matter and what is done change
+  each time, such as telling, giving a reason, settling something. Each has a heading that says both sides: who Lelik is
+  and what that person wants, who the learner is to him and what they come for, and the facts. The learner sees no list:
+  what stands on neither side of the heading, nobody tells them.
+- **Under each, one to three steps, five or six in all.** A step asks one thing. It says what Lelik asks or tells; **to
+  hear**, what shows that it came, which only somebody who understood can say, so never a yes or a word said back; **not
+  followed**, the same question in fewer, easier words, ready to say; **comes easily**, what he asks then, a little harder,
+  since where it ends is what you want to know.
+- **What goes in** is what the meeting left open, among things you expect them to manage: begin with an easy one, then
+  harder, then easy again.
+- No help, no translation, no correction: that is fixed for every such call and is not written here. No codes and no
+  numbers of answers: he keeps neither.
+
+Before it is sent, go through it as Lelik: must he guess who he is, or a fact? Then as the learner: do they know at each
+heading where they are? Then with the least they could answer: if that settles a step without understanding, ask for
+something else.
+
+All of it goes in `call_steps` as one text of at most 3000 characters, with a line of its own for each heading, each step
+and each part of a step. It is played in every call of the intake until you write a newer one.

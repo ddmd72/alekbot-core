@@ -4,6 +4,10 @@ earlier, failed review of the call left, code's marks of how a call stands that 
 A mark is evidence of the kind `learning:call_unread` (what its fields say, and that the newest one counts: `call_unread.py`),
 the pace of the kind `learning:call_pace`, each written by code through
 the kernel's own write, dated by the call's day and quoting the line that stands for the call (`kept_call.longest_line`).
+A place the learner did not follow is evidence of the kind `learning:not_followed` and quotes their line there, named by its
+place in the file: the same few words may stand in several. A place of the call that is on record is not written again,
+whatever a later reading says of it. These records come before the review of the call, so they are never among what a review
+left (`held`, `on_record`).
 The kernel knows a quote of a file it holds, so the same mark sent again writes nothing. A call in which the learner said
 nothing has no line to quote and nothing that could be lost: it is not marked, and its pace is not kept.
 
@@ -19,24 +23,30 @@ Public interface:
         .unread(user_id, slug, zone, path, text, day, until, given_up) -> bool     the mark of a call whose file is `text` and
                                                                           that was not read: tried until then, or given up
         .keep_pace(user_id, slug, zone, path, lines, day, told) -> bool   the same, of the pace (`call_pace.py`)
+        .not_followed(user_id, slug, zone, path, text, day, marks) -> int     evidence of each answer the marks say was not
+                                                                          followed (`call_marks.py`); how many were written
 """
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
-from typing import Any, Awaitable, Callable, Mapping, Optional, Protocol, Tuple
+from typing import Any, Awaitable, Callable, Dict, Mapping, Optional, Protocol, Sequence, Tuple
 
 from ....domain.call_text_markdown import call_project_file_day, call_project_file_start
+from ....domain.code_signal import cut_at_word
 from ....domain.coaching.api import CoachingRun, EvidenceRecord, SittingLine, WriteAnswer
 from ....domain.coaching_types.learning.call_evidence import HeldPiece
+from ....domain.coaching_types.learning.call_marks import ASKED_MAX, Mark, answers_of
 from ....domain.coaching_types.learning.call_pace import PaceTold
 from ....domain.coaching_types.learning.call_unread import GIVEN_UP, READ, CallMark, newest_mark
 from ....domain.coaching_types.learning.kept_call import learner_lines, line_words, longest_line, opened_of, task_of
 from ....domain.coaching_types.learning.tutor_call_review_texts import TUTOR_CALL_RUN_ORIGIN
-from ....domain.coaching_types.learning.vocabulary import CALL_PACE, CALL_UNREAD, PACKAGE
+from ....domain.coaching_types.learning.vocabulary import CALL_PACE, CALL_UNREAD, NOT_FOLLOWED, PACKAGE
 
 _BY_CODE, _STEP = "code", "sitting"                # the kernel's actor of what code writes; the step a call's evidence is of
 _WHY = "the review of this call failed, so what was said in it may not be on record"
 _WHY_READ = "the call was read after all, by a later try of its review"
+_NOT_BY_A_REVIEW = (CALL_UNREAD, NOT_FOLLOWED)
+_NOT_FOLLOWED_WHY = "a reading of the whole call marked that the learner did not follow here"
 _PACE_WHY = "how fast Lelik spoke, as the voice side counted it"
 
 
@@ -81,7 +91,7 @@ class TutorCallRecord:
                         day: Optional[date]) -> Tuple[Tuple[HeldPiece, ...], Optional[CallMark]]:
         found = (await self._evidence_since(user_id, slug, day or date.min)).records
         return (tuple(HeldPiece(e.evidence_kind, e.fields, e.answer_text) for e in found
-                      if e.source.file == path and e.evidence_kind != CALL_UNREAD), newest_mark(found, path))
+                      if e.source.file == path and e.evidence_kind not in _NOT_BY_A_REVIEW), newest_mark(found, path))
 
     async def mark(self, user_id: str, slug: str, zone: str, path: str, lines: str, day: Optional[date],
                    line: Optional[SittingLine] = None, until: Optional[date] = None, outcome: str = "",
@@ -104,15 +114,35 @@ class TutorCallRecord:
         return await self._written(user_id, slug, zone, path, lines, day,
                                    {"kind": CALL_PACE, "fields": {"text": told.words, **asked_for}, "why": _PACE_WHY})
 
+    async def not_followed(self, user_id: str, slug: str, zone: str, path: str, text: str, day: Optional[date],
+                           marks: Sequence[Mark]) -> int:
+        missed = {m.number: m for m in marks if m.not_followed}
+        if not missed:
+            return 0
+        found = (await self._evidence_since(user_id, slug, day or date.min)).records
+        there = {e.fields.get("answer") for e in found if e.source.file == path and e.evidence_kind == NOT_FOLLOWED}
+        places = [a for a in answers_of(text) if a.number in missed and a.number not in there]
+        lines = learner_lines(text)
+        for place in places:
+            fields: Dict[str, Any] = {"answer": place.number, "helped": missed[place.number].helped}
+            if asked := cut_at_word(place.asked, ASKED_MAX):
+                fields["asked"] = asked
+            await self._observed(user_id, slug, zone, path, lines, day, {
+                "kind": NOT_FOLLOWED, "span": [place.start, place.end], "fields": fields, "why": _NOT_FOLLOWED_WHY})
+        return len(places)
+
     async def _written(self, user_id: str, slug: str, zone: str, path: str, lines: str, day: Optional[date],
                        said: Mapping[str, Any]) -> bool:
         line = longest_line(lines).strip()
         if not line:
             return False
+        await self._observed(user_id, slug, zone, path, lines, day, {"quote": line, **said})
+        return True
+
+    async def _observed(self, user_id: str, slug: str, zone: str, path: str, lines: str, day: Optional[date],
+                        said: Mapping[str, Any]) -> None:
         run = CoachingRun(user_id=user_id, slug=slug, package=PACKAGE, zone=zone, now=self._clock(),
                           origin=TUTOR_CALL_RUN_ORIGIN, file_id=path, file_text=lines, actor=_BY_CODE, record_day=day)
-        answer = await self._write(run, {"step": _STEP, "records": [
-            {"op": "observe", "quote": line, **said}]})
+        answer = await self._write(run, {"step": _STEP, "records": [{"op": "observe", **said}]})
         if answer.failed:
             raise RuntimeError(f"{said['kind']} was not written: {answer.text}")
-        return True

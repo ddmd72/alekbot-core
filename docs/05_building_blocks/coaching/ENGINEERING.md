@@ -129,7 +129,7 @@ Rules the store keeps:
 | `src/domain/coaching/write_ops.py` | the five ops: `prepare(item, ctx)` (the checks that need no read) and the `apply` each commit runs (the checks that need the reads, the ids, the records); its docstring has the table of where an observation's words come from |
 | `src/domain/coaching/outline.py` | a plan's outline from what was sent to the lines stored: entries that point at a line of the version it derives from, what such an entry is refused for, what of a line was cut, left out or is missing |
 | `src/domain/coaching/pack_copies.py` | when a write copies the type's pack (P16b), the copy and its parts built inside that write's `apply`, and the version evidence names |
-| `src/domain/coaching/quote.py` | a quote matched folded (case, spaces, punctuation, diacritics), exactly once, its span stored as written; the same match in a turn and in a file |
+| `src/domain/coaching/quote.py` | a quote matched folded (case, spaces, punctuation, diacritics), exactly once, its span stored as written; the same match in a turn and in a file. Code's own write of a file's words may name their place instead (`span`, `quote_at`; `write_ops._place`, the actor `code` alone), for words that stand there more than once |
 | `src/domain/coaching/coaching_tool_texts.py` | the tool's description, its fields' descriptions and every answer (`Tool note:` / `Tool error:`) |
 | `src/services/coaching/write_service.py` | `CoachingWriteService.write(run, args)`: each item its own commit, in order; the re-run ledger; `after_write` awaited after each commit |
 | `src/services/coaching/sitting_service.py` | `SittingService`, the `SittingInterface`: `open` (with the sitting's plan when the box declares one), `change_plan`, `close`, `report` (P16c), `amend` (record fields for a closed sitting of any day), `keep_state` (what a run's reply said of the plan's parts; for the hooks alone, a type never calls it) and `settle(run)`: the ended days' open sittings closed by their box's rule over `sitting_conditional`, the pointer by `sittings.advance`, then the mirrors' replay |
@@ -748,7 +748,7 @@ Held: plan_check's due on the agenda (P19, from the computed exit).
 | `src/domain/coaching/unit_end.py` | which attempt and lineage a unit plan in force opens, what a `unit_result` holds, and the misses and the unscored attempts counted over a lineage's attempts |
 | `src/services/coaching/plan_check_queue.py`, `plan_check_task.py` | the write service's `on_check` (one `coaching_plan_check` task per `pending` or `retry` record, after its commit; that of a frame's first plan starts `FIRST_UNIT_WAIT_S` later, so that the unit planned after it in the same turn is there to be read); the `/worker` runner |
 | `src/services/coaching/check_log_read.py` | the read of the check's log, shared by a coach's write and the task |
-| `src/infrastructure/coaching_one_call.py` | the shape of an independent call, shared with the talk reader: the project's execution setting and no other model, a JSON schema, two re-asks, the prompt from Firestore or no call |
+| `src/infrastructure/coaching_one_call.py` | the shape of an independent call, shared with the talk reader and Learning's call reader: the project's execution setting and no other model, a JSON schema, two re-asks, and one source of the instruction, a Firestore prompt (assembled whole or no call) or a given text |
 | `src/agents/coaching_plan_checker_agent.py`, `src/composition/coaching_checker_setup.py` | the check's one model call: no tools, no history; built per check |
 
 - **The talk reader** (`src/agents/coaching_talk_reader_agent.py`, built per call by `make_run_talk_reader` in the same
@@ -758,6 +758,10 @@ Held: plan_check's due on the agenda (P19, from the computed exit).
   a type's). Its prompt is profile `coaching_talk_reader` with two `…_COACHING_TALK_READER` tokens, uploaded before a
   deploy that calls it. `build_talk_reader` makes it
   the reading task's `TalkCalls.ask`.
+- **The call reader** is the third (`src/agents/coaching_call_reader_agent.py`, built by `build_call_reader` in the same
+  composition module): it marks a sent call of Learning before its review, takes its instruction and schema from the
+  type and costs the project's kind `talk_read` ([coaching_learning](../coaching_learning/ENGINEERING.md), "How a call
+  of a course goes").
 - **With no registered type** nothing writes a `pending` record, so nothing is enqueued; a task that arrives
   answers `no_coaching_type` before any read or call.
 - **The model is the project's own** (the owner's decision of 2026-12-22, RFC §14 item 1): the task hands the agent the

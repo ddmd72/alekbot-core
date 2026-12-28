@@ -10,7 +10,12 @@ and serves the call page's button and Lelik's `send_call_to_project` alike, thro
 The review of a call the project got (`TutorCallReviewTask`, the worker's `tutor_call_review`) asks the course for the hour
 its day ends at once a coaching type is registered (`tutor_review_cutoff`); without one it asks nothing.
 What it keeps and asks of the call in the course's record goes through the engine's store and the kernel's one write
-(`tutor_call_record`); a review that failed queues its next try through the task dispatch (`review_again`)."""
+(`tutor_call_record`); a review that failed queues its next try through the task dispatch (`review_again`).
+
+A course's call is read whole before its review (`CallReadTask`, the worker's `coaching_call_read`): `_read_first` queues that
+reading at the send while `COACHING_TALK_READ` is on. The runner stands also with nothing to read a call, so that a reading
+queued before a switch went off still ends with the review queued. What both runners are built with is one bundle
+(`build_course_calls`)."""
 import time
 from functools import partial
 from typing import Any, Awaitable, Callable, NamedTuple, Optional
@@ -20,22 +25,26 @@ from ..config.environment import EnvironmentConfig
 from ..domain.coaching_types.learning.lesson_sheet import CallsOf
 from ..domain.local_time import local_date
 from ..infrastructure.notification_sla import dispatch_deadline_s
+from ..infrastructure.project_flags import talk_read_enabled
 from ..ports.alert_sink import AlertSinkPort
 from ..ports.ephemeral_store import EphemeralStore
 from ..ports.owner_inbox_repository import OwnerInboxRepository
 from ..ports.task_queue import TaskQueue
 from ..ports.user_repository import UserRepository
 from ..services.owner_inbox_service import OwnerInboxService
+from ..services.coaching_types.learning.call_read_task import AskMarks, CallReads, QueueRead, QueueReview, queue_call_read
 from ..services.coaching_types.learning.course_choice_service import CourseChoiceService
 from ..services.coaching_types.learning.kept_calls import KeptCalls
 from ..services.coaching_types.learning.tutor_call_handoff_service import TutorCallHandoff
 from ..services.coaching_types.learning.tutor_call_record import TutorCallRecord, course_day
 from ..services.coaching_types.learning.tutor_call_review_task import CALL_REVIEW_KIND, ReviewAgain
-from ..services.coaching_types.learning.tutor_call_service import CallDelivery, TutorCallService, Unread, queue_review_again
+from ..services.coaching_types.learning.tutor_call_service import (CallDelivery, ReadFirst, TutorCallService, Unread, queue_review,
+                                                                      queue_review_again)
 from ..services.task_dispatch_service import TaskDispatchService
 from ..services.user_notification_service import UserNotificationService
 from .coaching_engine_setup import CoachingEngine
-from .coaching_setup import learning_call_course, learning_call_mark, learning_course_cutoff, learning_course_summary
+from .coaching_setup import (learning_call_course, learning_call_language, learning_call_mark, learning_course_cutoff,
+                             learning_course_summary)
 from .project_setup import ProjectBasis, Projects
 
 
@@ -71,7 +80,8 @@ def build_tutor_calls(*, container: Any, projects: Projects, basis: ProjectBasis
         delivery=CallDelivery(notifications=notifications, files=container.workspace_service, queue=task_queue,
                               review_deadline_s=dispatch_deadline_s(CALL_REVIEW_KIND), alerts=alerts),
         course=learning_call_course(basis.coaching_registry, basis.coaching_store, calls),
-        marked=learning_call_mark(basis.coaching_registry, basis.coaching_store), unread=_never_read(coaching))
+        marked=learning_call_mark(basis.coaching_registry, basis.coaching_store), unread=_never_read(coaching),
+        read_first=_read_first(coaching, task_queue))
 
 
 def _never_read(coaching: Optional[CoachingEngine]) -> Optional[Unread]:
@@ -88,6 +98,50 @@ def _never_read(coaching: Optional[CoachingEngine]) -> Optional[Unread]:
                                                        local_date(time.time(), zone), True)
 
     return unread
+
+
+def _read_first(coaching: Optional[CoachingEngine], queue: TaskQueue) -> Optional[ReadFirst]:
+    """The reading of a course's call, queued at its send; None without a course to read for."""
+    cutoff = tutor_review_cutoff(coaching)
+    if cutoff is None:
+        return None
+
+    async def read_first(user_id: str, slug: str, path: str) -> bool:
+        if not talk_read_enabled() or await cutoff(user_id, slug) is None:
+            return False
+        await queue_call_read(queue, user_id, slug, path)
+        return True
+
+    return read_first
+
+
+class CourseCalls(NamedTuple):
+    """What the reading of a sent call and its review share, and how each queues the other and its own next try."""
+
+    reads: CallReads
+    cutoff: Optional[Callable[[str, str], Awaitable[Optional[int]]]]
+    record: Optional[TutorCallRecord]
+    queue_review: QueueReview
+    queue_read: QueueRead
+    again: Optional[ReviewAgain]
+
+
+def build_course_calls(coaching: Optional[CoachingEngine], dispatch: Optional[TaskDispatchService],
+                       ask: Optional[AskMarks]) -> CourseCalls:
+    """`ask`: what reads a call (`coaching_checker_setup.build_call_reader`); without a task queue each
+    raises, and the reading, which nothing sends then, answers that nothing was queued."""
+
+    async def no_language(user_id: str, slug: str) -> str:
+        return ""
+
+    async def nowhere(*args: Any) -> None:
+        raise RuntimeError("no task queue to queue the call's next run on")
+
+    language = learning_call_language(coaching.registry, coaching.store) if coaching is not None else no_language
+    return CourseCalls(
+        CallReads(ask, language, talk_read_enabled), tutor_review_cutoff(coaching), tutor_call_record(coaching),
+        partial(queue_review, dispatch, dispatch_deadline_s(CALL_REVIEW_KIND)) if dispatch is not None else nowhere,
+        partial(queue_call_read, dispatch) if dispatch is not None else nowhere, review_again(dispatch))
 
 
 def build_course_choice(*, projects: Projects, basis: ProjectBasis, user_repo: UserRepository) -> Optional[CourseChoiceService]:

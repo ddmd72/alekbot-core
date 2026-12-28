@@ -11,6 +11,7 @@ call asks of the next lesson, by their ids, and each points to the page that hol
 | what happened in its scene: who Lelik was, what was settled, what the learner told of himself | the `note` of a sample of the call (of another piece that is no mistake, when no sample has one), as the review is asked to write it (`lang-call-review`) |
 | how fast Lelik spoke, when it was not as asked or a wish about it was not met | `learning:call_pace`, written by code once the review is over (`call_pace.py`) |
 | what went wrong | the evidence quoted from the call's file: an error, a wrong verdict, an attempt not managed; one of each id |
+| the places the learner did not follow what Lelik had said | `learning:not_followed`, written by code from a reading of the whole call (`call_marks.py`) |
 | the phrases missed | the words file: a miss on the call's calendar day, not answered since. The file keeps a day's first answer and not where it was given, so the line speaks of the day and says that it may have been outside the call |
 
 **Which call**: the one reviewed last, by its newest evidence (`strands.last_call`); of two calls between two lessons only
@@ -23,6 +24,11 @@ planning run, until the next call is reviewed or the recent days are over. The o
 **How long** those stand: until a lesson was opened after the review, or the next call is reviewed, and never longer than the
 kernel's recent days. A lesson open while the review ran has not taken it up; nor has one that code opened for a phrase
 and nobody held, the record a call leaves of itself, or a lesson told of later that was held before the call.
+
+**The places not followed** stand in a line of their own. Its reading may come through hours after the review, so the line stands
+until a lesson was opened after the newest of both. It is no measure of listening, as Lelik's words stand on the learner's
+screen, and says so; and a call without such a record has no line, since what cannot be told of an answer is not that it was
+followed.
 
 A call that left nothing of this has no line. What could not be read is said to be not computed.
 
@@ -43,18 +49,21 @@ from .call_unread import lesson_day, lesson_in
 from .learning_signal_finders import known_records
 from .lesson_rule import CALL_FIELD, OWED
 from .pages import WORDS_LEDGER
-from .strands import WORKED, last_call
-from .vocabulary import CALL_PACE, CALL_TASK, ERROR, SAMPLE, TASK_DONE
+from .strands import EVIDENCE_DAYS, WORKED, last_call
+from .vocabulary import CALL_PACE, CALL_TASK, ERROR, NOT_FOLLOWED, SAMPLE, TASK_DONE
 from .word_lists import word_records
 from .word_schedule import WordResult
 
-FOUND_BUDGET: Final[int] = 1900             # a story in Cyrillic takes two bytes a letter
+FOUND_BUDGET: Final[int] = 2700             # a story in Cyrillic takes two bytes a letter
 _CHAT: Final[str] = RunKind.CHAT.value      # the kernel's run kind, as `render` receives it
 _PLANNING, _DAY = RunKind.PLANNING.value, RunKind.DAY_MESSAGE.value
 _STORIES: Final[int] = 2                    # the notes told of what happened, when more than one piece has one
 _WENT_WRONG, _MISSED = 4, 4                 # how many of each are named; the rest is a count
 _QUOTE_CAP: Final[int] = 48
+_PLACES, _ASKED_CAP = 3, 80                 # the places not followed that are named, the last ones; of Lelik's words there
 _NAMED: Final[Tuple[str, ...]] = ("item", "can_do", "task", "mistake")      # a mistake of no item goes by its own id
+_HELPED: Final = {"repeated": "a repeat helped", "simpler": "simpler words helped", "own_language": "their own language helped",
+                  "nothing": "nothing after it helped"}
 _FAILED: Final = (("verdict", "wrong"), ("help", "not_done"))
 
 
@@ -88,6 +97,26 @@ def _went_wrong(evidence: Iterable[EvidenceRecord]) -> List[str]:
             mistake = f" ({e.fields['mistake']})" if e.fields.get("mistake") not in (None, "", thing) else ""
             found.setdefault(thing, f"{thing}{mistake} {_quoted(e.answer_text)}")
     return list(found.values())
+
+
+def _not_followed(facts: Facts, call: EvidenceRecord, evidence: Iterable[EvidenceRecord]) -> str:
+    """The places of the call, the last ones by their words, and how many the recent days hold (module docstring)."""
+    marked = [e for e in evidence if e.evidence_kind == NOT_FOLLOWED and e.source.file]
+    here = sorted((e for e in marked if e.source.file == call.source.file), key=lambda e: int(e.fields.get("answer") or 0))
+    if not here or _taken_up(facts, max((call, *here), key=lambda e: e.envelope.at)):
+        return ""
+    on, count, calls = call.envelope.on, len(here), len({e.source.file for e in marked})
+    named = "; ".join(_place(e) for e in here[-_PLACES:])
+    recent = f" · in all, {len(marked)} in {calls} calls of the last {EVIDENCE_DAYS} days" if calls > 1 else ""
+    return (f"NOT FOLLOWED IN THE LAST CALL, {on.strftime('%a')} {on.isoformat()}, {count} place{'' if count == 1 else 's'} "
+            f"→ client/evidence/{on:%Y-%m}.md: {named}{recent} · no level of listening, since his words stand on the screen; and "
+            "of the other answers it is not said that all were followed")
+
+
+def _place(e: EvidenceRecord) -> str:
+    asked = str(e.fields.get("asked") or "")
+    said = f"Lelik {signal_value(cut_at_word(asked, _ASKED_CAP), _ASKED_CAP)}, they " if asked else ""
+    return f"{said}{_quoted(e.answer_text)}, {_HELPED.get(str(e.fields.get('helped')), 'what helped is not known')}"
 
 
 def _missed(facts: Facts, day: date) -> Optional[List[str]]:
@@ -127,7 +156,8 @@ def call_found(facts: Facts, run_kind: str) -> str:
     day = f"{call.envelope.on.strftime('%a')} {call.envelope.on.isoformat()}"
     story = f"WHAT HAPPENED IN THE LAST CALL, {day}, as its review noted it; the learner knows it, so go on from it: {happened}" if happened else ""
     left = _for_the_lesson(facts, call, evidence) if run_kind == _CHAT and not _taken_up(facts, call) else ""
-    return "\n".join(line for line in (left, story) if line)
+    places = _not_followed(facts, call, evidence or ()) if run_kind == _CHAT else ""
+    return "\n".join(line for line in (left, places, story) if line)
 
 
 def _how_it_went(facts: Facts, task: EvidenceRecord) -> str:

@@ -44,7 +44,8 @@ from tests.unit.coaching_types.learning.test_learning_descriptor import LEARNING
 
 # The most a text may weigh, in characters (about four to a token). A text stays in the conversation from the turn it
 # is loaded to the next fold, so each has the room its step needs and a little to spare: the intake runs four steps of a
-# first week, the unit plan, the checks and the lesson hold a method, the others answer one question. What every step
+# first week, the unit plan, the checks and the lesson hold a method, the brief of a call holds two, a lesson's call and an
+# assessment's, the others answer one question. What every step
 # shares is not in them: it is the kernel's common text (`test_coaching_common_text.py`). Which pages it is done from, and
 # when they are read, is: the prompt holds none of them (`decisions/coaching_texts_read_from_pages.md`).
 SIZE = {
@@ -57,7 +58,7 @@ SIZE = {
     "coach-review": 5_600,
     "coach-pause-return": 5_000,
     "coach-lesson": 11_600,
-    "coach-call-brief": 6_300,
+    "coach-call-brief": 9_000,
 }
 TEXTS = {skill.name: skill for skill in load_system_skills(SYSTEM_SKILLS_ROOT) if skill.name in SIZE}
 
@@ -190,7 +191,7 @@ def test_the_marks_the_lessons_text_explains_are_the_ones_a_part_takes():
 # the one on talks with real people.
 # The most each may weigh, in characters; the page is in the prompt of every run and stands there for the rules of a led
 # project too, which a course's prompt has not (`decisions/course_own_room.md`); the fold rules are in one request a fold.
-OWN_SIZE = {"SKILL.md": 6_500, "FOLD.md": 14_200, "lang-word-review": 2_300, "lang-call-review": 3_900,
+OWN_SIZE = {"SKILL.md": 6_500, "FOLD.md": 14_200, "lang-word-review": 2_300, "lang-call-review": 4_350,
             "lang-local-contacts": 1_800}
 _PACKAGE = load_project_packages(PROJECT_PACKAGES_ROOT).type_package("learning")
 OWN_TEXTS = {"SKILL.md": _PACKAGE.skill_text.split("---\n", 2)[2], "FOLD.md": _PACKAGE.fold_text,

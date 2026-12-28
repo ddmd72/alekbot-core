@@ -27,6 +27,8 @@ UNWRITTEN_BY_DESIGN = {
                                               "decision #8); a second provider would be polled through Grok",
     ("tutor_call_review", "attempt"): "written by a later try of a review that failed alone; the task the call's send "
                                       "queues is the first try, which the runner takes when there is no number",
+    ("tutor_call_review", "marks"): "written only where a reading of the whole call marked its answers; a review without "
+                                    "them runs as it always did",
     (SLACK_EVENT_BRANCH, "task_type"): "the branch tests for its absence",
 }
 

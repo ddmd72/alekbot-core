@@ -59,18 +59,23 @@ that comes after the outage then writes the mark.
 
 **A call of a lesson that was read is known as read** by the run's own word on how it went (`learning:call_task`, the
 desk's). A run that ended well and never gave it leaves nothing that says so, and the lesson's call would look as if it
-were still being read: code then writes the mark that a call was read, the one it writes over a mark that it was not.
+were still being read: code then writes the mark that a call was read, the one it writes over a mark that it was not. Such a mark can also stand
+before the first try: whoever queued the review took it for not queued, though the queue had it.
 
 **How fast Lelik spoke** is kept by code once the review is over (`call_pace.py`), whatever the run recorded, so the
 coach hears of it also from a call that brought nothing else. Not written: logged, and the review stands, since a run
 again would answer the learner twice; the kept file still tells it.
+
+**What a reader of the whole call marked** of each answer comes in the body (`marks`, `call_marks.py`), when a course's call was
+read before its review (`call_read_task.py`): it stands in the header, and every later try takes it along.
 
 Nothing of an earlier reading is written twice: the kernel knows a quote of the call by its words, and the run's desk also
 knows what the earlier one judged (`call_evidence`, given to the run beside the call's task).
 
 Public interface:
     TutorCallReviewTask(...)          an instance is a `WorkerTask`
-    ReviewAgain                       queues a later try: (user_id, slug, path, attempt, delay in seconds)
+    ReviewAgain                       queues a later try: (user_id, slug, path, attempt, delay in seconds), and `marks` by name
+                                      when the call has any
     MAX_REVIEW_TRIES, RETRY_DELAYS_S  how often a course's review is tried at first, and the wait before each later try
     MAX_TRY_DELIVERIES                how many deliveries of one try start a run
     CALL_REVIEW_KIND                  the run's notification kind (its SLA, and the task's dispatch deadline)
@@ -79,7 +84,7 @@ from __future__ import annotations
 
 import secrets
 from datetime import date, datetime, timezone
-from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, Final, Mapping, Optional, Set, Tuple, Union
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, Final, Mapping, Optional, Sequence, Set, Tuple, Union
 
 from ....domain.agent import AgentStatus
 from ....domain.call_text_markdown import call_project_file_day
@@ -91,6 +96,7 @@ from ....domain.turn_event import TurnEvent
 from ....domain.file_ref import FileRefKind
 from ....domain.untrusted_text import wrap_untrusted
 from ....domain.coaching_types.learning.call_evidence import RECORDED_FIELD, HeldPiece, read_again, read_late
+from ....domain.coaching_types.learning.call_marks import Mark, marks_from, marks_in_review, marks_sent
 from ....domain.coaching_types.learning.call_measure import review_of_measure
 from ....domain.coaching_types.learning.call_pace import PACE_IN_REVIEW, PACES_IN_REVIEW, pace_kept, paces_in
 from ....domain.coaching_types.learning.call_tries import (LAST_TRY, MAX_REVIEW_TRIES, RETRY_DELAYS_S,
@@ -124,7 +130,7 @@ if TYPE_CHECKING:
 # reminder may end silent, which this run must not (the learner asked for it); the external task's budget fits it.
 CALL_REVIEW_KIND = NotificationKind.EXTERNAL_TASK
 MAX_TRY_DELIVERIES: Final[int] = 3
-ReviewAgain = Callable[[str, str, str, int, int], Awaitable[None]]
+ReviewAgain = Callable[..., Awaitable[None]]
 _NOTHING_SAID: Final[str] = "the learner said nothing in it, so nothing is lost"
 
 __all__ = ["CALL_REVIEW_KIND", "MAX_REVIEW_TRIES", "MAX_TRY_DELIVERIES", "RETRY_DELAYS_S", "ReviewAgain", "TutorCallReviewTask"]
@@ -185,7 +191,7 @@ class TutorCallReviewTask:
             logger.warning("[TutorCallReview] payload refused: not a call file of a project")
             return {"error": "not a tutor call review"}, 400
         attempt, before = _attempt(payload.get("attempt")), _earlier_deliveries(headers)
-        worn = before >= MAX_TRY_DELIVERIES
+        worn, marks = before >= MAX_TRY_DELIVERIES, marks_from(payload.get("marks"))
         try:
             found = await self._found(user_id, slug, path)
         except Exception:
@@ -193,33 +199,33 @@ class TutorCallReviewTask:
                 raise
             logger.error("[TutorCallReview] %s/%s: the call could not be read on any delivery of try %d", user_id[:8], slug,
                          attempt, exc_info=True)
-            if not await self._queued_again(user_id, slug, path, attempt, None) or attempt >= MAX_REVIEW_TRIES:
+            if not await self._queued_again(user_id, slug, path, attempt, None, marks) or attempt >= MAX_REVIEW_TRIES:
                 raise
             return {"status": "again_later"}, 200
         if isinstance(found, str):
             return {"status": found}, 200
         if found[2] is None or self._record is None:
-            return await self._tried(user_id, slug, path, attempt, before, found)
+            return await self._tried(user_id, slug, path, attempt, before, found, marks)
         call = f"{user_id}:{path}"
         if call in self._reading:
-            return await self._beside_a_run(user_id, slug, path, attempt, found[0].config.timezone)
+            return await self._beside_a_run(user_id, slug, path, attempt, found[0].config.timezone, marks)
         self._reading.add(call)             # no await since the look: of two tries one reads the call
         try:
-            return await self._tried(user_id, slug, path, attempt, before, found)
+            return await self._tried(user_id, slug, path, attempt, before, found, marks)
         finally:
             self._reading.discard(call)
 
     async def _beside_a_run(self, user_id: str, slug: str, path: str, attempt: int,
-                            zone: Optional[str]) -> Tuple[dict[str, Any], int]:
+                            zone: Optional[str], marks: Tuple[Mark, ...]) -> Tuple[dict[str, Any], int]:
         """A try of a call that another run reads right now: nothing run. A late one leaves its place to the next late one,
         which finds the call read or still unread; the learner's second send has none, since the run that reads it is one."""
         logger.info("[TutorCallReview] %s/%s: try %d met a run that reads the call; nothing run", user_id[:8], slug, attempt)
-        if MAX_REVIEW_TRIES < attempt < LAST_TRY and not await self._queued_again(user_id, slug, path, attempt, zone):
+        if MAX_REVIEW_TRIES < attempt < LAST_TRY and not await self._queued_again(user_id, slug, path, attempt, zone, marks):
             return {"error": "next try not queued"}, 503
         return {"status": "being_read"}, 200
 
     async def _tried(self, user_id: str, slug: str, path: str, attempt: int, before: int,
-                     found: Tuple[UserProfile, str, Optional[int]]) -> Tuple[dict[str, Any], int]:
+                     found: Tuple[UserProfile, str, Optional[int]], marks: Tuple[Mark, ...]) -> Tuple[dict[str, Any], int]:
         """One try of the call `_found` found; `before`: its deliveries before this one."""
         profile, text, cutoff = found
         who, worn = f"{user_id[:8]}/{slug}", before >= MAX_TRY_DELIVERIES
@@ -230,7 +236,7 @@ class TutorCallReviewTask:
         day = course_day(path, cutoff) if cutoff is not None else None
         record = self._record if cutoff is not None else None
         if record is not None and worn and attempt < MAX_REVIEW_TRIES and await self._queued_again(
-                user_id, slug, path, attempt, None):
+                user_id, slug, path, attempt, None, marks):
             return {"status": "again_later"}, 200
         held: Tuple[HeldPiece, ...] = ()
         mark: Optional[CallMark] = None
@@ -241,7 +247,7 @@ class TutorCallReviewTask:
             return {"status": "read_already"}, 200
         if record is not None and worn:
             return await self._unread(record, profile, slug, path, text, day, attempt, mark,
-                                      "no delivery of the try came to its end")
+                                      "no delivery of the try came to its end", marks)
         if cutoff is None:
             given = {"turn_event": TurnEvent(event_header(path), tuple(text.splitlines())), **given}
         else:
@@ -249,7 +255,7 @@ class TutorCallReviewTask:
             if record is not None and attempt + before > 1:
                 late = attempt > MAX_REVIEW_TRIES or mark is not None
                 again = read_late(held, call_day) if late else read_again(held)
-            given = {**given, **self._of_course(path, text, day, held, again)}
+            given = {**given, **self._of_course(path, text, day, held, again, marks)}
         if record is not None and attempt == 1 and before == 0:     # the first run of the call's first try alone
             given["run_execution"] = REVIEW_EXECUTION
         await self._ensure_agents(user_id)
@@ -264,11 +270,11 @@ class TutorCallReviewTask:
             if attempt < MAX_REVIEW_TRIES and not is_turn_cap(result):
                 logger.warning("[TutorCallReview] %s: the review failed (agent_status=%s, error=%s), try %d of %d", who,
                                result.agent_status, result.error, attempt, MAX_REVIEW_TRIES)
-                if await self._queued_again(user_id, slug, path, attempt, None):
+                if await self._queued_again(user_id, slug, path, attempt, None, marks):
                     return {"status": "again_later"}, 200
                 return {"error": "review failed"}, 503
             return await self._unread(record, profile, slug, path, text, day, attempt, mark,
-                                      result.error or str(result.agent_status))
+                                      result.error or str(result.agent_status), marks)
         if is_retryable_failure(result):
             logger.warning("[TutorCallReview] %s: the turn never started (%s); retried", who,
                            result.error or "no channel")
@@ -276,7 +282,7 @@ class TutorCallReviewTask:
         if record is not None:
             await self._pace_kept(record, profile, slug, path, text, day)
             # An earlier delivery may have queued a late try and failed at the mark.
-            if mark is not None or before or await self._unsaid(record, user_id, slug, path, text, day):
+            if mark is not None or before or await self._stands_unread(record, user_id, slug, path, text, day):
                 await self._marked_read(record, profile, slug, path, text, day)
         if result.delivered:
             logger.info("[TutorCallReview] %s: call reviewed", who)
@@ -305,16 +311,17 @@ class TutorCallReviewTask:
         cutoff = await self._course_cutoff(user_id, slug) if self._course_cutoff is not None else None
         return profile, blob.data.decode("utf-8", errors="replace"), cutoff
 
-    async def _queued_again(self, user_id: str, slug: str, path: str, attempt: int, zone: Optional[str]) -> bool:
+    async def _queued_again(self, user_id: str, slug: str, path: str, attempt: int, zone: Optional[str],
+                            marks: Sequence[Mark] = ()) -> bool:
         """The try after `attempt`, queued for later; False when it could not be. `zone`: the learner's, for a late try's hour
         (None: not known). Asked twice: a create that landed and
         answered an error is refused by its name the second time, where a retry of this try would run beside it."""
         if self._again is None:
             return False
-        delay_s = next_try_in(attempt, self._clock(), zone)
+        delay_s, sent = next_try_in(attempt, self._clock(), zone), marks_sent(marks)
         for last in (False, True):
             try:
-                await self._again(user_id, slug, path, attempt + 1, delay_s)
+                await self._again(user_id, slug, path, attempt + 1, delay_s, **({"marks": sent} if sent else {}))
                 break
             except Exception:
                 if last:
@@ -324,7 +331,8 @@ class TutorCallReviewTask:
         return True
 
     async def _unread(self, record: "TutorCallRecord", profile: UserProfile, slug: str, path: str, text: str,
-                      day: Optional[date], attempt: int, mark: Optional[CallMark], why: str) -> Tuple[dict[str, Any], int]:
+                      day: Optional[date], attempt: int, mark: Optional[CallMark], why: str,
+                      marks: Tuple[Mark, ...]) -> Tuple[dict[str, Any], int]:
         """The end of the first tries, or of a late one: the next late try queued, and the mark that says how the call stands
         now. The try is queued first, so that the mark never promises one that is not there; its name keeps a delivery that
         failed at the mark from queueing it twice."""
@@ -336,7 +344,7 @@ class TutorCallReviewTask:
                 what = f"tried again until {mark.until}, as before"
             else:
                 more = attempt < LAST_TRY and await self._queued_again(profile.user_id, slug, path,
-                                                                       max(attempt, MAX_REVIEW_TRIES), zone)
+                                                                       max(attempt, MAX_REVIEW_TRIES), zone, marks)
                 until = tried_until(attempt, now, zone) if more else today
                 what = f"tried again until {until}" if more else "given up"
                 if not more or mark is None or not mark.tried_on(until):
@@ -345,15 +353,18 @@ class TutorCallReviewTask:
         return {"status": "unread"}, 200
 
     @staticmethod
-    async def _unsaid(record: "TutorCallRecord", user_id: str, slug: str, path: str, text: str, day: Optional[date]) -> bool:
-        """Whether the run that read a lesson's call never said how it went (module docstring). Not known: left as it is."""
-        if opened_of(text) is None or not learner_lines(text).strip():
+    async def _stands_unread(record: "TutorCallRecord", user_id: str, slug: str, path: str, text: str, day: Optional[date]) -> bool:
+        """Whether nothing on record says that the call was read (module docstring): a mark that it was not still stands, or
+        the run that read a lesson's call never said how it went. Not known: left as it is."""
+        if not learner_lines(text).strip():
             return False
         try:
-            return all(piece.kind != CALL_TASK for piece in await record.held(user_id, slug, path, day))
+            held, mark = await record.on_record(user_id, slug, path, day)
         except Exception:
             logger.error("[TutorCallReview] %s/%s: what the review left could not be read", user_id[:8], slug, exc_info=True)
             return False
+        return (mark is not None and not mark.is_read) or (
+            opened_of(text) is not None and all(piece.kind != CALL_TASK for piece in held))
 
     @staticmethod
     async def _marked_read(record: "TutorCallRecord", profile: UserProfile, slug: str, path: str, text: str,
@@ -384,10 +395,11 @@ class TutorCallReviewTask:
 
     @staticmethod
     def _of_course(path: str, text: str, day: Optional[date],
-                   held: Tuple[HeldPiece, ...], again: str) -> Dict[str, Any]:
+                   held: Tuple[HeldPiece, ...], again: str, marks: Tuple[Mark, ...] = ()) -> Dict[str, Any]:
         """What the review of a course's call is started with (module docstring). A call in which the learner said
         nothing has no file to quote, so its run can record nothing of theirs, and the course's day is the run's.
-        `held`: the evidence an earlier, failed review left; `again`: what the run of a later try is told of that."""
+        `held`: the evidence an earlier, failed review left; `again`: what the run of a later try is told of that;
+        `marks`: what the reader of the whole call marked."""
         name, said, task, opened = path.rsplit("/", 1)[-1], learner_lines(text), task_of(text), opened_of(text)
         block = wrap_untrusted(text, nonce=secrets.token_hex(8), store=FileRefKind.WORKSPACE.value, ref=path, label=name)
         measured = (review_of_measure(opened.sheet.measure, opened.sheet.checks) if opened is not None
@@ -396,7 +408,8 @@ class TutorCallReviewTask:
                 else CallKind.TASK if task.line is None else CallKind.LINE_TASK)
         header = course_event_header(path, measured, (PACE_IN_REVIEW if pace_kept(text) else "")
                                      + (PACES_IN_REVIEW if paces_in(text) else "") + again,
-                                     kind=kind, words_due=names_words_due(text))
+                                     kind=kind, words_due=names_words_due(text),
+                                     marks=marks_in_review(marks, text))
         event = {"turn_event": TurnEvent(header, tuple(block.splitlines()), outside=True), "turn_id": f"call:{name}"}
         if not said.strip():
             return {**event, "record_day": day.isoformat()} if day is not None else event

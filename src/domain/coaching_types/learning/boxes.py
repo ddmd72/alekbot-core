@@ -6,8 +6,9 @@ each, what it may record and what counts as the learner's activity and presence.
   but for the lesson code opens (a phrase was added or a sheet sent and nobody had opened one) and the one a sent call
   leaves; the tutor may give the first of these a plan later. What Learning's own record keeps is the words added, the
   phrases as the learner saw them, the homework set, the one-time questions asked, the sheet of the lesson's call
-  (`lesson_sheet.py`) and whether that call is in; what of the line was answered, the tutor's word on it, why it
-  stopped short and the line named next are the kernel's fields (`line_rule.RECORD_FIELDS`). The sheet and the call's state
+  (`lesson_sheet.py`) and whether that call is in, and, of a meeting of the intake, the task of its call
+  (`call_steps.py`); what of the line was answered, the tutor's word on it, why it stopped short and the line named next
+  are the kernel's fields (`line_rule.RECORD_FIELDS`). The sheet, that task and the call's state
   say nothing of the learner (`Box.by_code`), and Learning's own section says them.
 - **A call sent here** leaves evidence, and **the daily practice** leaves word results in the words ledger; neither
   is a lesson, so neither makes a record. The learner did something in both, but was in the chat in neither: activity
@@ -26,6 +27,7 @@ from __future__ import annotations
 from typing import Final, Tuple
 
 from ...coaching.api import Box, FieldKind, FieldSpec, Planned, with_line_rule
+from .call_steps import STEPS_FIELD
 from .lesson_ops import ASKED_ONCE
 from .lesson_rule import CALL_FIELD, FOLD, IN, LESSON_RULE, LESSON_THINGS, OWED, SHEET, SHEET_FIELD, TUTOR
 from .practice import LESSON, compose
@@ -45,8 +47,9 @@ LESSON_BOX: Final[Box] = with_line_rule(Box(
     evidence_kinds=_LEARNT + (HOMEWORK_DONE,), origins=("chat", "intake", "fallback", SENT_CALL_ORIGIN),
     closers=(SHEET, TUTOR, FOLD), named=LESSON_THINGS, plan=Planned(LESSON_WORD, unplanned=("fallback", SENT_CALL_ORIGIN), turns=True),
     record_fields=(FieldSpec("words", FieldKind.IDS), FieldSpec("phrases"), FieldSpec("homework"),
-                   FieldSpec(ASKED_ONCE), FieldSpec(SHEET_FIELD), FieldSpec(CALL_FIELD, FieldKind.ENUM, (OWED, IN))),
-    by_code=(SHEET_FIELD, CALL_FIELD)), LESSON_RULE)
+                   FieldSpec(ASKED_ONCE), FieldSpec(SHEET_FIELD), FieldSpec(CALL_FIELD, FieldKind.ENUM, (OWED, IN)),
+                   FieldSpec(STEPS_FIELD)),
+    by_code=(SHEET_FIELD, CALL_FIELD, STEPS_FIELD)), LESSON_RULE)
 
 BOXES: Tuple[Box, ...] = (
     LESSON_BOX,

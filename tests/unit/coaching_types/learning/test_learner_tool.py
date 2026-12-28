@@ -410,7 +410,7 @@ def test_a_course_declares_the_lesson_and_leaves_every_parameter_there_was_as_it
     assert course["description"] == LEARNER_RECORD_UNCAPPED + LESSON_DESCRIPTION
     assert props["op"]["enum"] == [*before["op"]["enum"], "lesson"]
     added = {"action", "evidence", "lesson_plan", "line_ran", "stopped", "stopped_words", "line", "homework",
-             "call_sheet", "asked_once", "next_line", "day", "why"}
+             "call_sheet", "call_steps", "asked_once", "next_line", "day", "why"}
     assert set(props) - set(before) == added and added <= set(LESSON_PARAMS)
     assert set(before) - set(props) == {"asked_for_more"}         # the lesson's plan says how much is new
     assert all(props[name] == before[name] for name in set(before) - {"op", "kind", "records", "asked_for_more"})
@@ -418,6 +418,8 @@ def test_a_course_declares_the_lesson_and_leaves_every_parameter_there_was_as_it
     assert set(props["records"]["items"]["properties"]) == set(props) - {"records"}     # described once: see below
     assert props["action"]["enum"] == ["open", "record", "close", "report"]
     assert props["line_ran"]["enum"] == ["yes", "cut_short"]
+    assert props["call_steps"]["type"] == props["homework"]["type"]             # one text, with nothing declared of its inside
+    assert set(props["call_steps"]) == {"type", "description"} and "At most 3000 characters" in props["call_steps"]["description"]
 
 
 def test_the_note_of_an_evidence_says_how_much_of_it_is_kept_in_both_tools():
@@ -438,7 +440,8 @@ def test_a_course_takes_the_lessons_plan_and_why_it_stopped_and_has_no_cap_of_ph
     course, _ = _with_a_lesson()
     props, before = course["parameters"]["properties"], plain["parameters"]["properties"]
     assert set(props) - set(before) == {"action", "evidence", "lesson_plan", "line_ran", "stopped", "stopped_words", "line",
-                                        "homework", "call_sheet", "asked_once", "next_line", "day", "why"} <= set(LESSON_PARAMS) | {"why"}
+                                        "homework", "call_sheet", "call_steps", "asked_once", "next_line", "day",
+                                        "why"} <= set(LESSON_PARAMS) | {"why"}
     assert set(before) - set(props) == {"asked_for_more"} and "asked_for_more" in plain["description"]
     assert course["description"].endswith(LESSON_DESCRIPTION) and "asked_for_more" not in course["description"]
     # the plan's piece is the kernel's, in the course's own word, each part owing its turns, with what a language course

@@ -104,7 +104,7 @@ def test_the_trigger_set_is_the_fourteen_scheduler_types_and_the_enqueue_only_on
         "external_task_wake", "memory_inbox_triage", "memory_inbox_final", "project_fold",
         "project_draft_event", "project_keepalive", "tutor_call_review",
         "owner_inbox_prepare", "owner_inbox_process", "coaching_day", "coaching_plan_check",
-        "coaching_plan_run", "coaching_kept_text", "coaching_talk_read",
+        "coaching_plan_run", "coaching_kept_text", "coaching_talk_read", "coaching_call_read",
     }
     # COACHING_PLATFORM_RFC §5.4.1 (P13): a programme's day is enqueued by the day tick alone, under its claim
     assert {s.where.rsplit(":", 1)[0] for s in wt.enqueue_sites() if s.task_type == "coaching_day"} == {
