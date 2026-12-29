@@ -13,12 +13,13 @@ from src.domain.call_text_file import CallTextEntry
 from src.domain.call_text_markdown import render_call_text_file
 from src.domain.coaching.api import SittingLine
 from src.domain.coaching_types.learning.call_evidence import HeldPiece, already_held, held_pieces
-from src.domain.coaching_types.learning.call_tries import REVIEW_EXECUTION
 from src.domain.coaching_types.learning.kept_call import CallTask, with_sheet, with_task
 from src.domain.coaching_types.learning.tutor_call_review_texts import TUTOR_CALL_RUN_ORIGIN, with_must_say
 from src.domain.notify_result import TURN_CAP_ERROR, NotifyResult
+from src.domain.project import ProjectExecutionSetting
 from src.domain.project_turn_keys import RECORD_DAY_KEY, RUN_FILE_KEY
 from src.domain.turn_identity import TURN_ID_CONTEXT_KEY
+from src.domain.user import PerformanceTier
 from src.services.coaching_types.learning.tutor_call_record import TutorCallRecord
 from src.services.coaching_types.learning.tutor_call_review_task import (MAX_REVIEW_TRIES, MAX_TRY_DELIVERIES, RETRY_DELAYS_S,
                                                                           TutorCallReviewTask)
@@ -27,6 +28,7 @@ from src.services.task_dispatch_service import TaskDispatchService
 from tests.support.coaching_store_kit import SLUG, USER
 from tests.unit.coaching_types.learning.lesson_world import EVENING, LessonWorld, verdict
 from tests.unit.coaching_types.learning.test_call_counts_for_its_sheet import evening, went
+from tests.unit.domain.test_project_policy import SHIPPED
 from tests.unit.services.workspace_fakes import InMemoryWorkspaceStore
 
 NAME = "call-2027-03-08-1800-0a1b2c3d.md"
@@ -35,6 +37,8 @@ SAID = ("Line marker one", "Line marker number two", "Line marker three is the l
 TASK = CallTask("Toy task one", SittingLine("plan-1", 1, "u1", 1, "u1:l1"))
 FAILED = NotifyResult(delivered=False, agent_status=AgentStatus.FAILED, error="agent_failed", turn_started=True)
 DONE = NotifyResult(delivered=True, agent_status=AgentStatus.SUCCESS, sent=True, turn_started=True)
+OWN = ProjectExecutionSetting(provider="claude", tier=PerformanceTier.PERFORMANCE, thinking_effort="high")
+FIRST = ProjectExecutionSetting(provider="openai", tier=PerformanceTier.PERFORMANCE, thinking_effort="high")
 LINE = "The call of 2027-03-08 was not read to its end"
 
 
@@ -93,7 +97,7 @@ async def _world(kit_db, play=_nothing, results=(), said=SAID, queued=True, chat
         return profile
 
     async def get_project(user_id, slug):
-        return SimpleNamespace(slug=slug, archived=None)
+        return SimpleNamespace(slug=slug, archived=None, template="learning", execution=OWN)
 
     async def ready(user_id):
         return None
@@ -106,7 +110,7 @@ async def _world(kit_db, play=_nothing, results=(), said=SAID, queued=True, chat
     queue = Queue()
     task = TutorCallReviewTask(users=SimpleNamespace(get_user=get_user), projects=SimpleNamespace(get_project=get_project),
                                workspace=store, notification_service=runs, ensure_agents=ready, course_cutoff=cutoff,
-                               call_record=record,
+                               call_record=record, policy_of=SHIPPED.policy,
                                again=partial(queue_review_again, TaskDispatchService(queue), 1800) if queued else None)
 
     async def deliver(retry=0):
@@ -393,11 +397,11 @@ def test_what_a_run_was_given_is_read_back_and_a_broken_piece_is_left_out():
     assert held_pieces([HELD.to_record(), {"kind": 1}, "x"]) == (HELD,) and held_pieces(None) == ()
 
 
-async def test_the_first_try_alone_runs_on_the_reviews_own_setting(kit_db):
+async def test_the_first_try_alone_runs_on_the_setting_the_shipped_type_names(kit_db):
     w = await _world(kit_db, results=[FAILED] * MAX_REVIEW_TRIES + [DONE])
     for _ in range(MAX_REVIEW_TRIES + 1):                           # the first tries, then a late one
         await w.deliver()
-    assert [given.get("run_execution") for given in w.runs.given] == [REVIEW_EXECUTION] + [None] * MAX_REVIEW_TRIES
+    assert [given.get("run_execution") for given in w.runs.given] == [FIRST] + [None] * MAX_REVIEW_TRIES
     assert all(given["turn_event"].outside for given in w.runs.given)       # the call's own words, on every try
 
 

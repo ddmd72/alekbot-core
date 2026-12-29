@@ -22,7 +22,7 @@ from src.services.task_dispatch_service import TaskDispatchService
 from tests.support.coaching_store_kit import SLUG, USER
 from tests.unit.coaching_types.learning.lesson_world import EVENING, LessonWorld, verdict
 from tests.unit.coaching_types.learning.test_call_counts_for_its_sheet import evening
-from tests.unit.coaching_types.learning.test_call_review_again import DONE, FAILED, NAME, PATH, Queue, Runs
+from tests.unit.coaching_types.learning.test_call_review_again import DONE, FAILED, NAME, OWN, PATH, Queue, Runs
 from tests.unit.services.workspace_fakes import InMemoryWorkspaceStore
 
 FIRST = {"user_id": USER, "slug": SLUG, "path": PATH}
@@ -48,7 +48,7 @@ async def _world(kit_db, *answers, results=(), play=None, on=True, course=True, 
         return profile
 
     async def get_project(user_id, slug):
-        return SimpleNamespace(slug=slug, user_id=user_id, archived=archived)
+        return SimpleNamespace(slug=slug, user_id=user_id, archived=archived, template="learning", execution=OWN)
 
     async def cutoff(user_id, slug):
         return 4 if course else None
