@@ -327,7 +327,7 @@ def _registry(writes_at_fold):
                                                     assets=TypeAssets(toy.SKILLS, toy.TEXTS))])
 
 
-def test_a_type_writes_at_the_fold_when_its_descriptor_and_its_entry_both_say_so(caplog):
+def test_a_type_writes_at_the_fold_when_its_policy_and_its_entry_both_say_so(caplog):
     deps, half = ServicesDeps(None, None, None), ToyFold()
     entry = TypeEntry(toy.PACKAGE, lambda data: toy.descriptor(), fold=lambda given, descriptor: half)
     assert _registry(True).writes_at_fold() == {toy.PACKAGE} and _registry(False).writes_at_fold() == frozenset()
