@@ -71,14 +71,14 @@ def test_the_programme_says_what_was_done_what_comes_next_and_what_it_still_lack
     [line] = [x for x in lines if x.startswith("next line of the unit plan in force: u1:l2")]
     assert 'what: "toy walk" · sides: "left, right, both"' in line and line.endswith("begun on 1 day: Fri 2027-03-05")
     at = lines.index(line)                      # its answers stand right under it, then the line after, then its text
-    assert lines[at + 1] == "  right: left · missed: right · no answer yet: both → grep the id in client/gear.md"
+    assert lines[at + 1] == "  toward finishing this line: right: left · missed: right · still to come: both → grep the id in client/gear.md"
     assert lines[at + 2] == '  then: u1:l3 "toy turn"' and "toy-session" in lines[at + 3]
 
 
 def test_an_answer_no_evidence_read_shows_is_never_called_right():
     """The sitting's record says that the thing was answered, and not how."""
     text = _chat(_whole(evidence=()))
-    assert "  answered, result not read: left · no answer yet: right, both" in text
+    assert "  toward finishing this line: answered, result not read: left · still to come: right, both" in text
 
 
 def _swing(id_, days, minute=0):
@@ -91,20 +91,20 @@ def _swing(id_, days, minute=0):
     ((_swing("ev-9", 1), drill("ev-10", DAY - timedelta(days=1))), "right: left"),       # one moment: the later written
 ])
 def test_the_latest_answer_says_how_a_thing_was_answered(evidence, said):
-    assert f"  {said} · no answer yet: right, both" in _chat(_whole(evidence=evidence))
+    assert f"  toward finishing this line: {said} · still to come: right, both" in _chat(_whole(evidence=evidence))
 
 
 def test_a_kind_with_no_rule_of_success_says_answered_and_no_more():
     scored = replace(toy.NAMED, answers=(Answer("toy:drill"),))
     d = replace(NAMED, boxes=(replace(NAMED.boxes[0], named=scored), *NAMED.boxes[1:]))
     text = _chat(replace(_whole(), descriptor=d))
-    assert "  answered: left · no answer yet: right, both" in text and "right: left" not in text
+    assert "  toward finishing this line: answered: left · still to come: right, both" in text and "right: left" not in text
     assert "answered today: right · answered on an earlier day: left" in _chat(_inside(d=d))
 
 
 def test_a_thing_right_before_and_missed_today_is_missed_today():
     text = _chat(_inside(answers=(drill("ev-1", DAY - timedelta(days=3)), _swing("ev-2", 0))))
-    assert "  missed today: left · no answer yet: right, both" in text
+    assert "  toward finishing this line: missed today: left · still to come: right, both" in text
 
 
 def test_a_line_begun_twice_on_a_day_was_begun_on_one_day():
@@ -264,7 +264,7 @@ def _inside(*values, d=NAMED, line=AT, answers=TWO, **over):
 def test_an_open_sitting_shows_its_line_and_what_was_answered_today_and_leaves_the_other_strands_out():
     text = _chat(_inside(_entry("ev-near", EVENTS, 3)))
     assert f'THIS SITTING {OPEN.envelope.id} · line u1:l2 · opened ' in text and 'what: "toy walk"' in text
-    assert ("  right today: right · right on an earlier day: left · no answer yet: both → "
+    assert ("  toward finishing this line: right today: right · right on an earlier day: left · still to come: both → "
             "client/evidence/2027-03.md; grep the id in client/gear.md") in text
     for gone in ("PROGRAMME", "the last sittings", "LIFE", "next line of"):
         assert gone not in text

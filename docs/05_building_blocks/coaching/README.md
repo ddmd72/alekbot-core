@@ -108,7 +108,9 @@ on which nobody was invited is never held against the client as a missed one.
 ## What the coach has in front of it, and what it opens
 
 Under every message the coach gets a summary of where the programme stands: the next sitting whole, what is due, what
-waits. Everything longer stands on a page the coach opens when the step it is at calls for it: the plan of the unit under
+waits. A type can add how each thing the next sitting names stands with the client, in whatever sitting that showed: a
+Learning tutor reads there how a phrase was marked and on which days it came right or wrong, in writing and in speech.
+Everything longer stands on a page the coach opens when the step it is at calls for it: the plan of the unit under
 way, and any reference text of the type. Learning's is the page of the mistakes people of the learner's first language
 usually make up to the learner's level, each group with how loudly to correct it. The instructions of a course say that
 these pages exist and what each is for, and the text of each step says which of them to read first. So a page is read

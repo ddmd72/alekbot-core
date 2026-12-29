@@ -53,7 +53,7 @@ Public interface:
                                      the typical mistakes; `.mistaken_items(facts)`, the item each of the course's
                                      own language belongs to; `.items_of(facts)`, `.mistakes_of(facts)`, the ids of
                                      that language's packs alone; `.bricks_of(facts)`, its forms and phrase blocks;
-                                     `.can_dos_of(facts)`, its can-dos;
+                                     `.can_dos_of(facts)`, its can-dos; `.names(facts)`, the words of each thing a line may name;
                                      `.index(facts, level)`, its items up to a level with their words;
                                      `.level_answered(facts, evidence)`, the highest level of an item the evidence names
     LabelOf(things)(key, fields, facts)     whether evidence is of what a label's key names, `<item>:<skill>`; `facts`
@@ -125,6 +125,12 @@ class CourseThings:
         """What each can-do and check task of the course's language asks for, in the pack's words."""
         taught = self._taught(facts)
         return {**{c.id: c.text for pack in taught for c in pack.can_dos}, **{c.id: c.text for pack in taught for c in pack.checks}}
+
+    def names(self, facts: Facts) -> Mapping[str, str]:
+        """The pack's own words of everything a line of a course in its language may name."""
+        taught = self._taught(facts)
+        return {**{e.id: e.text for pack in taught for e in pack.lists if e.half is None and e.id.startswith(_SPELLING)},
+                **{r.id: r.text for pack in taught for r in pack.items}, **self.tasks(facts)}
 
     @property
     def ids(self) -> Tuple[str, ...]:

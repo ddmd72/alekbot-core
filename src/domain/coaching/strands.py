@@ -46,6 +46,11 @@ rest, given in another line's sitting or on a day with none, is named as not cou
 lies in no sitting, a line below says so with its day, while a report of that day would still bring it to the line
 (`sittings.left_behind`): an opening may have been refused and forgotten. A line not begun shows its answers when one of
 these two is among them, and no other: without that an answer given would be lost in silence.
+That reckoning is of one line, and a thing missed ten times elsewhere may have no answer in it. So wherever it stands it is
+worded as what goes toward finishing this line and what is still to come (`texts.TOWARD_LINE`, `STILL_TO_COME`),
+never as "no answer", which reads as "never tried". **What the client has shown of
+each thing, wherever**, is the type's to say (`Views.line_state`): in a chat in which a sitting may be opened it stands right
+under the next line, above the reckoning.
 
 **How a thing was answered** is what its latest answer says since the line was begun: right, or missed, by the type's
 rule of the evidence kind (`boxes.Answer`); "answered" alone for a kind that has no such rule. The evidence is read back
@@ -85,7 +90,7 @@ from ..code_signal import signal_value
 from .descriptor import TypeDescriptor
 from . import summary_texts as texts
 from .extension.boxes import NEXT_LINE_FIELD, NamedThings, SittingView
-from .extension.views import PageRead, PageSource
+from .extension.views import OF_NEXT_LINE, PageRead, PageSource
 from .extension.vocabulary import FieldKind
 from .facts import RECENT_DAYS, Facts
 from .names import (AGREED_DATES, AVAILABILITY, ENGAGEMENT, EVENTS, GOALS_ATTR, HOW_COACHED, INTERESTS,
@@ -123,7 +128,8 @@ _CUT_OFF: Final[Mapping[str, str]] = {KernelCloser.DAY_END.value: "cut off by th
 @dataclass(frozen=True)
 class Strand:
     """The lines of one strand, or of a part of it; without an id it is never cut. One of the client's own words is a single
-    line: its opening and `pieces` joined by `joiner`, and a cut leaves out whole pieces, since half a wish reads as another."""
+    line: its opening and `pieces` joined by `joiner`, and a cut leaves out whole pieces, since half a wish reads as another.
+    `adds_room`: the summary grows by its length (`summary.py`, "Bounds")."""
 
     lines: Tuple[str, ...]
     id: str = ""
@@ -131,6 +137,7 @@ class Strand:
     opening: str = ""
     pieces: Tuple[str, ...] = ()
     joiner: str = ""
+    adds_room: bool = False
 
 
 def _day(day: date) -> str:
@@ -204,14 +211,19 @@ def _of_the_sitting(read: PageRead, line: Fields, touched: Tuple[str, ...]) -> P
 
 
 def state_reads(d: TypeDescriptor, back: int = 0, open_line: Optional[Fields] = None,
-                touched: Optional[Tuple[str, ...]] = None) -> Tuple[PageRead, ...]:
+                touched: Optional[Tuple[str, ...]] = None, next_line: Optional[Fields] = None) -> Tuple[PageRead, ...]:
     """What a chat reads of the type's own beside the facts: its sections' reads, and the evidence that answers a named
     thing, each kind once; that evidence at least `back` days back, to the day the line at hand was begun. With a sitting
     open, `open_line` is its line's fields ({}: none), and a read with `line_keys` is of the line's own keys, one with
-    `plan_keys` of those of the ids `touched`, which its plan works on."""
+    `plan_keys` of those of the ids `touched`, which its plan works on. `next_line`, in a run that says how its things stand:
+    its fields; the reads for that (`OF_NEXT_LINE`) are left out without it and with a sitting open, and one of
+    `line_values`, which is of the keys it makes, also when it makes none."""
     own = {r.name for r in d.views.state.reads if r.source is PageSource.EVIDENCE}
     answers = {a.kind for a in d.named.answers}
-    asked = (*(r if open_line is None else _of_the_sitting(r, open_line, touched or ()) for r in d.views.state.reads),
+    of_next = [replace(r, keys=r.line_keys(next_line) if r.line_keys is not None else None) for r in d.views.state.reads
+               if r.source in OF_NEXT_LINE] if open_line is None and next_line is not None else []
+    asked = (*(r if open_line is None else _of_the_sitting(r, open_line, touched or ())
+               for r in d.views.state.reads if r.source not in OF_NEXT_LINE), *(r for r in of_next if r.keys != ()),
              *(PageRead(PageSource.EVIDENCE, a.kind, days=RECENT_DAYS)
                for a in d.named.answers if a.kind not in own))
     return tuple(replace(r, days=max(r.days, back)) if r.source is PageSource.EVIDENCE and r.name in answers else r
@@ -249,12 +261,12 @@ def _toward(d: TypeDescriptor, facts: Facts, standing: Optional[Standing],
 
 
 def _by_answer(d: TypeDescriptor, facts: Facts, standing: Standing, ids: Sequence[str], inside: bool,
-               line: Union[SittingLine, str, None]) -> List[str]:
+               line: Union[SittingLine, str, None]) -> str:
     """`ids`, the things of `line`, the one at hand, by whether each is answered toward it and how (module docstring);
     `inside` a sitting an answer given in it is told from an earlier one."""
     named, box, view = d.named, d.sitting_box, _toward(d, facts, standing, line)
     if view is None or box is None:
-        return [f"answers: {_NOT_READ}"]
+        return f"answers: {_NOT_READ}"
     rules = {a.kind: a for a in named.answers}
     known, here = named.toward(view), named.here(view)
     own = {e.id for e in (*view.evidence, *view.before)}
@@ -271,12 +283,12 @@ def _by_answer(d: TypeDescriptor, facts: Facts, standing: Standing, ids: Sequenc
             latest.update((id_, e) for id_ in answered)
     how = {True: "right", False: "missed", None: "answered"}
     whens = (" today", " in an earlier sitting today", " on an earlier day") if inside else ("",)
-    unread, none = "answered, result not read", "no answer yet"
+    unread = "answered, result not read"
     groups: Dict[str, List[str]] = {}
     for id_ in ids:
         last = latest.get(id_)
         if id_ not in known:
-            name = texts.ANSWERED_LOOSE if id_ in waiting else texts.ANSWERED_ELSEWHERE if id_ in told else none
+            name = texts.ANSWERED_LOOSE if id_ in waiting else texts.ANSWERED_ELSEWHERE if id_ in told else texts.STILL_TO_COME
         elif last is None:
             name = unread
         else:
@@ -284,8 +296,8 @@ def _by_answer(d: TypeDescriptor, facts: Facts, standing: Standing, ids: Sequenc
             name = how[rules[last.evidence_kind].success(last.fields)] + when
         groups.setdefault(name, []).append(id_)
     order = (*(word + when for when in whens for word in how.values()), unread, texts.ANSWERED_LOOSE,
-             texts.ANSWERED_ELSEWHERE, none)
-    return [f"{name}: {', '.join(groups[name])}" for name in order if name in groups]
+             texts.ANSWERED_ELSEWHERE, texts.STILL_TO_COME)
+    return texts.TOWARD_LINE + _joined(f"{name}: {', '.join(groups[name])}" for name in order if name in groups)
 
 
 def _waiting(d: TypeDescriptor, facts: Facts, standing: Standing) -> Set[str]:
@@ -339,8 +351,8 @@ def _concluded(facts: Facts, standing: Optional[Standing]) -> str:
 
 
 def programme(d: TypeDescriptor, facts: Facts, next_line: Optional[Tuple[str, Fields]], in_progress: bool,
-              text: Tuple[str, ...], uncut: bool, chat: bool = True) -> Tuple[Strand, ...]:
-    """`text`: the lines after the next line and its answers, on where the text of a sitting is; the line after the next
+              text: Tuple[str, ...], uncut: bool, chat: bool = True, opens: bool = False) -> Tuple[Strand, ...]:
+    """`opens`: whether a sitting may be opened on the next line now, so that how its things stand is said. `text`: the lines after the next line and its answers, on where the text of a sitting is; the line after the next
     one is a chat's alone, and so is the project's close: the day's message is written with nobody there to answer."""
     standing = facts.standing
     unit = facts.value(UNIT) if in_progress else None
@@ -364,7 +376,7 @@ def programme(d: TypeDescriptor, facts: Facts, next_line: Optional[Tuple[str, Fi
                  "  passed over, not done: " + " · ".join(_named(i, f, uncut) for i, f in over) if over else ""]
     top = _strand("programme", PROGRAMME_MAX, [_joined([texts.PROGRAMME, *head]) if any(head) else "",
                                                _length(d, facts, in_progress) if chat and any(head) else "", *below])
-    return (*(_closed(facts) if chat else ()), *top, *(_next(d, facts, standing, next_line, text, uncut, chat) if next_line is not None else ()))
+    return (*(_closed(facts) if chat else ()), *top, *(_next(d, facts, standing, next_line, text, uncut, chat, opens) if next_line is not None else ()))
 
 
 def _closed(facts: Facts) -> Tuple[Strand, ...]:
@@ -408,7 +420,7 @@ def _length(d: TypeDescriptor, facts: Facts, in_progress: bool) -> str:
 
 
 def _next(d: TypeDescriptor, facts: Facts, standing: Optional[Standing], line: Tuple[str, Fields],
-          text: Tuple[str, ...], uncut: bool, chat: bool) -> Tuple[Strand, ...]:
+          text: Tuple[str, ...], uncut: bool, chat: bool, opens: bool) -> Tuple[Strand, ...]:
     named = d.named
     begun = [_day(on) for on in dict.fromkeys(s.performed_on for s in standing.begun)] if standing is not None else []
     said = f"begun on {len(begun)} day{'s' if len(begun) > 1 else ''}: {', '.join(begun)}" if begun else ""
@@ -420,15 +432,16 @@ def _next(d: TypeDescriptor, facts: Facts, standing: Optional[Standing], line: T
                      d.views.beside_line(facts, standing.line) if standing is not None and standing.line is not None else ""])
     more = []
     untaken, left_behind = _untaken(d, facts, standing, ids) if ids and named.answers else (False, "")
+    state = d.views.line_state(facts, line[1], uncut) if opens and ids else ""
     if standing is not None and (begun or untaken) and ids and named.answers:
-        more.append(f"  {_joined(_by_answer(d, facts, standing, ids, False, standing.line))}{_look_up(named)}")
+        more.append(f"  {_by_answer(d, facts, standing, ids, False, standing.line)}{_look_up(named)}")
         more.append(f"  {left_behind}" if left_behind else "")
     elif ids:
         first += _look_up(named)
     if chat and standing is not None and standing.after is not None:
         more.append("  " + _joined([f"then: {_named(*standing.after, uncut)}",
                                     ", ".join(named.ids(standing.after[1]))]))
-    return Strand((first,)), *_strand("the next line", LINE_MAX, more), *((Strand(text),) if text else ())
+    return Strand((first,)), *((Strand((state,), adds_room=True),) if state else ()), *_strand("the next line", LINE_MAX, more), *((Strand(text),) if text else ())
 
 
 # ----------------------------------------------------------------------------- the open points
@@ -716,7 +729,7 @@ def sitting(d: TypeDescriptor, facts: Facts, held: SittingRecord, next_line: Opt
     first = _joined([f"{texts.OPEN_SITTING} {held.envelope.id}", f"line {_line_name(held)}",
                      f"opened {clock_words(held.opened_at, zone)}", *_words(fields, uncut, named.line_fields if asked else ()),
                      d.views.beside_line(facts, held.line) if isinstance(held.line, SittingLine) else ""])
-    answers = (f"  {_joined(_by_answer(d, facts, standing, ids, True, held.line))}"
+    answers = (f"  {_by_answer(d, facts, standing, ids, True, held.line)}"
                f"{_look_up(named, f'client/evidence/{facts.day:%Y-%m}.md')}" if standing is not None and asked else "")
     left_behind = _untaken(d, facts, standing, [i for i in ids if i in named.ids(fields)])[1] if asked else ""
     stated = (_plan(d, held, uncut, zone), _stands(d, held, _lacks(d, facts, held, uncut), uncut, zone),

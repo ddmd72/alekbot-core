@@ -242,12 +242,13 @@ async def test_a_course_shows_how_it_goes_outside_a_lesson_and_only_the_line_ins
     note = turn.note
     assert '  done: "Toy line one"' in note and "agreed days with no sitting in 14 days: Wed 2027-03-10" in note
     assert "next line of the unit plan in force: u1:l2" in note and "begun on 1 day: Tue 2027-03-09" in note
-    assert "  right: G02 · missed: G03 · no answer yet: CD001" in note
+    assert "  toward finishing this line: right: G02 · missed: G03 · still to come: CD001" in note
     assert "WORDS → client/words.md · 1 due today" in note and "Toy fair" in note and "Toy wish" in note
     assert "the course now" not in note                                             # nothing of it was written yet
     await world.wrote(turn.lesson("open", evidence=[verdict("G03")]))
     note = (await world.turn()).note
-    assert "THIS SITTING" in note and "  right today: G03 · right on an earlier day: G02 · no answer yet: CD001" in note
+    assert "THIS SITTING" in note
+    assert "  toward finishing this line: right today: G03 · right on an earlier day: G02 · still to come: CD001" in note
     assert "Toy wish" in note and "answered today: none" in note
     assert "Toy fair" not in note and "PROGRAMME" not in note and "the last sittings" not in note
 
@@ -322,7 +323,7 @@ async def test_a_line_begun_before_the_plan_was_revised_is_still_begun_and_named
     await world.call_in()
     note = (await world.turn()).note
     assert "in force: u1:l2 " in note and "begun on 1 day: Mon 2027-03-08" in note
-    assert "  right: G02 · no answer yet: G03" in note
+    assert "  toward finishing this line: right: G02 · still to come: G03" in note
 
 
 async def test_a_unit_concluded_with_none_begun_is_said_and_its_lessons_keep_their_lines(kit_db):

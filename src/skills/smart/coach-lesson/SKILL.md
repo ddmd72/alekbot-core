@@ -7,7 +7,7 @@ programme: true
 # A lesson
 
 A lesson takes one line of the unit's plan and has two parts: this chat, and a call with Lelik, its homework. It counts
-only once that call is read. A meeting of the intake is no lesson: it goes by `coach-intake`.
+only once that call is read.
 
 ## Its plan
 
@@ -21,7 +21,9 @@ The unit's plan does not know who came tonight. Weigh:
 - **how they come**: how much they wrote, how tired they are. If something of their own is waiting and can need
   the line, teach the line through it: they say it as they can, you give the missing words and mend two or three
   points, they do it again, whole;
-- **the line**, with the full entries of what it names;
+- **the line**, with the full entries of what it names, and under it how each stands with them: by that, teach it,
+  bring it back, only use it or have it said aloud. An older weak spot is in
+  `client/programme-items/`;
 - **how the last lessons ended**: what was missed, not reached or left open by the call comes early, then their other
   phrases, all inside a scene that needs them. It goes on with whoever was there and what is open between them,
   unless the line or a wish of theirs needs another; `interests` colour it. When two running fell short, why they
@@ -137,11 +139,10 @@ only been said aloud. If they cannot type, close: the call will hear it.
 
 **Enough is enough.** When they tire, answers get barer, or what they knew goes wrong, ask for something a few words
 can answer, or of another kind. If that fails, or they say enough, close at once on one thing that worked, without a
-last task, the call's scene smaller. Record why it stopped.
+last task, the call's scene smaller.
 
 **Otherwise** the scene's last turns need one or two of tonight's things once more, off the record: something mended,
-and last what is sure to come. Then a little talk: one thing they can say or do since tonight, and
-the task.
+and last what is sure to come. Then a little talk: one thing they can say or do since tonight.
 
 **Told of a past evening**, report it, ask for a short text that needs what is still unanswered, and `report` that day
 again with it.

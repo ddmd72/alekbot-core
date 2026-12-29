@@ -69,7 +69,10 @@ except for their import paths, but for the first group (P16a):
   the chat's), `strands.py` (what they say: the words, the checks of forms (those due, and all of the nearest day to
   come), the kinds of work, the voice partner's line with how the last lesson's call stands, its sheet, and what of them touches
   its line or its plan; how the course goes, the lesson's plan and how its parts stand, what was planned and not
-  reached, the last lessons, the learner's dates and wishes are the kernel's strands) and `pages.py` (`levels.md`,
+  reached, the last lessons, the learner's dates and wishes are the kernel's strands), `line_state.py` (under the next line, in a
+  chat with no lesson open: of each thing it names, by its id and the pack's name, the label with its day and the days it came right and
+  wrong, writing and speaking apart, from any lesson or call, with the words of the last miss; at most `LINE_STATE_MAX` characters;
+  silent in an intake and without a pack; `decisions/learning_line_state.md`) and `pages.py` (`levels.md`,
   `words.md`, `can-dos.md` and `programme-items/<part>.md`, a page per part of the course's own pack copy, and for a
   part that only another held pack has a line that this copy lacks it; a course item has its labels there, a shaky one
   with the reason its last write gave, cut to 160 characters, one held in part with the corner not seen, and after each the days the

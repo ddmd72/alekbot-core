@@ -204,7 +204,7 @@ async def test_homework_answered_in_the_lesson_that_sets_the_next_does_not_hide_
 
 async def test_what_was_left_of_the_last_lesson_and_its_homework_stand_beside_the_next_line(course):
     note = (await course.day(TUESDAY)).note
-    assert "next line of the unit plan in force: u1:l1" in note and "right: G01 · no answer yet: G02, G03" in note
+    assert "next line of the unit plan in force: u1:l1" in note and "right: G01 · still to come: G02, G03" in note
     assert "HOMEWORK · set on Mon 2027-03-08: nothing recorded of it yet" in note
     await course.wrote((await course.turn()).coaching("sitting", item(
         "observe", kind="learning:homework_done", about=[course.lessons()[0]["id"]], fields={"outcome": "partly"})))

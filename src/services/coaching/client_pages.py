@@ -86,7 +86,7 @@ class ClientPagesService:
         if points or path in ("now.md", "for-client.md", "about.md", "programme.md") or path in type_pages:
             state = points or path == "now.md"           # a chat's, with its longer read
             inp = await once(("programme", "state") if state else ("programme",), partial(
-                self._reader.read, user_id, slug, root.package, day, root.start_on, state=state))
+                self._reader.read, user_id, slug, root.package, day, root.start_on, state=state, line_state=state))
             if path == "now.md":
                 return render_summary(replace(inp, zone=self._zone()), RunKind.CHAT, uncut=True).text + "\n"
             if points:

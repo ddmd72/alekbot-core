@@ -249,7 +249,7 @@ class KernelRunHooks:
                          type(e).__name__, e, exc_info=True)
         try:
             inp = await self._read(run.user_id, project.slug, package, day, root.start_on,
-                                   state=kind in PLANS_NEXT)
+                                   state=kind in PLANS_NEXT, line_state=kind is RunKind.CHAT)
         except Exception as e:      # §9: "record not read"; no write is attempted
             logger.error("[CoachingHooks] %s:%s records not read: %s: %s", run.user_id[:8], project.slug,
                          type(e).__name__, e, exc_info=True)

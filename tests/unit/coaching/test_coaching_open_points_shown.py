@@ -121,11 +121,12 @@ async def test_inside_a_practice_a_thing_stands_once_and_nothing_is_said_of_the_
         await world.evening("left", "right", days=day, missed=["right"])
     await world.opens("hop", "left", "right", days=3)
     text = await world.says(3)
-    assert "\n  no answer yet: hop →" in text and "\n  right: tried without success, carried 3 times, " in text
+    assert "\n  toward finishing this line: still to come: hop →" in text and "\n  right: tried without success, carried 3 times, " in text
     assert "missed on an earlier day" not in text and "For the next plan" not in text
     await world.shows("right", hit=False, days=3)
     text = await world.says(3)
-    assert "\n  missed today: right · no answer yet: hop →" in text and "\n  right:" not in text and "\n  left: never" in text
+    assert "\n  toward finishing this line: missed today: right · still to come: hop →" in text
+    assert "\n  right:" not in text and "\n  left: never" in text
 
 
 async def test_only_a_chat_shows_them(world):

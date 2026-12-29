@@ -144,7 +144,7 @@ async def test_an_evening_counts_for_its_line_after_the_plan_is_revised(world):
     world.night()
     await world.plan([ONE, {"what": "Toy line three", "items": ["G05"]}])
     turn = await world.turn()
-    assert "no answer yet: G01" in turn.note and "begun on 1 day: Mon 2027-03-08" in turn.note
+    assert "still to come: G01" in turn.note and "begun on 1 day: Mon 2027-03-08" in turn.note
     done = await world.wrote(turn.lesson("open", evidence=[verdict("G01")]))
     done = await world.wrote(turn.lesson("close", line_ran="yes"))
     assert f"closed: {HELD}" in done.result_str
@@ -181,7 +181,7 @@ async def test_a_check_task_answered_on_another_day_outside_a_lesson_is_shown_an
     await world.wrote((await world.turn()).coaching("learning:skill_check", task))
     world.night()
     note = (await world.turn()).note
-    assert f"{summary_texts.ANSWERED_ELSEWHERE}: CHK01 · no answer yet: G02" in note
+    assert f"{summary_texts.ANSWERED_ELSEWHERE}: CHK01 · still to come: G02" in note
     assert summary_texts.answered_left_behind(["CHK01 on Mon 2027-03-08"]) in note
 
 
@@ -237,7 +237,7 @@ async def test_a_lesson_opens_with_its_plan_and_every_later_turn_shows_it(world)
     assert "THE PLAN OF THIS LESSON, u1:l1," in note and "p2 toy form: \"Toy sentence of toy form.\" · G01, G05" in note
     assert "`sitting_state` in your answer: p1 to p3" in note
     assert 'WORDS → client/words.md · in its plan: W1 "Toy phrase one", no answer today' in note
-    assert "no answer yet: G01, CD001, G05" in note and "W1" not in note.split("no answer yet: ")[1].split("\n")[0]
+    assert "still to come: G01, CD001, G05" in note and "W1" not in note.split("still to come: ")[1].split("\n")[0]
 
 
 @pytest.mark.parametrize("sent, says", [

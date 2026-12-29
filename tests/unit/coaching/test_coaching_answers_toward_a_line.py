@@ -26,7 +26,8 @@ YES, CUT = {"ran": "yes"}, {"ran": "cut_short"}
 BOTH = {"what": "toy stand", "sides": ["left", "right"]}
 OUTSIDE = "answered outside this line's sittings, so not counted"
 LOOSE = "answered today outside this line's sittings, counts only once a sitting of it is opened today"
-NOT_YET = "no answer yet"
+NOT_YET = "still to come"
+LEAD = "  toward finishing this line: "                    # whose count it is, before the groups
 
 
 class LineWorld(CoverWorld):
@@ -58,7 +59,8 @@ class LineWorld(CoverWorld):
         """The groups of the line at hand's things, by the summary's own words."""
         text = await self.text(days)
         line = next(x for x in text.split("\n") if x.startswith("  ") and "client/gear.md" in x)
-        return dict(group.split(": ") for group in line.strip().split(" → ")[0].split(" · "))
+        assert line.startswith(LEAD), line
+        return dict(group.split(": ") for group in line[len(LEAD):].split(" → ")[0].split(" · "))
 
     async def evening(self, *sides, line="u1:l1", days=0, fields=CUT, **stamp):
         opened = await self.open(days=days, line=self.line(line, **stamp))

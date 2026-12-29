@@ -49,8 +49,10 @@ text a reader could take for an instruction; the chat's next line, or the open s
 request whole or by its id alone.
 `client/now.md` renders the same sections uncut (`uncut`), a type's own as `SummarySection.whole` gives it.
 
-**Bounds** (§5.3.4, §5.3.7 item 5). The summary stays under `SUMMARY_MAX` (6,000) characters, a step's progress
-section at most `PROGRESS_MAX` (1,000). The anchor lines, the header, the line at hand, a
+**Bounds** (§5.3.4, §5.3.7 item 5). The summary stays under `SUMMARY_MAX` (6,000) characters, and under that and its actual
+length (at most `LINE_STATE_MAX`, 1,700) while how the things of the next line stand is shown, so that nothing else gives way to it; a step's progress
+section at most `PROGRESS_MAX` (1,000). The anchor lines, the header, the line at hand, how the
+things of the next line stand on record (`Views.line_state`), a
 sitting's plan and how it stands, today, the ids, the policies, the skipped count and a type's section that says so (`kept`) are never cut. Every other section
 (the re-run note, each progress section, the open re-plan triggers, each strand, the type's sections) is cut by the type sections' rule, in order: at its own budget (`*_MAX`, here and in
 `strands.py`; a type section's bytes from `views`) or at the room the summary has left, whichever is smaller; a cut section keeps the lines that fit and ends with one line saying so, `client/now.md` holds it
@@ -61,7 +63,7 @@ Public interface:
     SummaryInput(...)                              what the summary is computed from
     AnchorShown(name, skill, shown)                one anchor line placed (for the run line)
     Summary(text, anchors, cut)
-    render_summary(input, kind, uncut=False) -> Summary
+    render_summary(input, kind, uncut=False, line_state=True) -> Summary
 """
 from __future__ import annotations
 
@@ -73,7 +75,7 @@ from . import strands, summary_texts as texts
 from .breaks import PauseSpan, span_end
 from .check_run import overdue
 from .descriptor import TypeDescriptor
-from .extension.views import SummarySection
+from .extension.views import LINE_STATE_MAX, SummarySection
 from .facts import Facts
 from .held_evidence import HeldRead
 from .names import (AVAILABILITY, BOUND_FOR, COMMON_TEXT, DIRECTION, GOALS, INTAKE, PLAN, PLAN_CHECK, PLATEAU,
@@ -91,7 +93,7 @@ from .value_words import quoted, value_words, whole_words
 from .switches import TEXT
 
 # Bounds (§5.3.4, §5.3.7 item 5), in characters except a type section's own (bytes, §5.3.4).
-SUMMARY_MAX = 6000                  # the whole summary stays under this
+SUMMARY_MAX = 6000                  # the whole summary stays under this, `Views.line_state` aside
 PROGRESS_MAX = 1000                 # one step's progress section
 TRIGGERS_MAX = 600
 RERUN_MAX = 400
@@ -339,6 +341,7 @@ class _Block:
     budget: int = 0
     unit: str = CHARACTERS
     row: Optional[strands.Strand] = None                # the strand whose one line is cut at its pieces
+    adds_room: bool = False                             # the summary's bound grows by its size
 
     @property
     def size(self) -> int:
@@ -397,19 +400,21 @@ def _always(inp: SummaryInput, kind: RunKind, uncut: bool) -> List[_Block]:
 
 
 def _blocks(shown: Iterable[strands.Strand]) -> List[_Block]:
-    return [_Block(s.lines, s.id, s.budget, row=s if s.pieces else None) for s in shown]
+    return [_Block(s.lines, s.id, s.budget, row=s if s.pieces else None, adds_room=s.adds_room) for s in shown]
 
 
-def _strand_blocks(inp: SummaryInput, text: Tuple[str, ...], uncut: bool, kind: RunKind = RunKind.CHAT) -> List[_Block]:
+def _strand_blocks(inp: SummaryInput, text: Tuple[str, ...], uncut: bool, kind: RunKind = RunKind.CHAT,
+                   opens: bool = False) -> List[_Block]:
     """How the programme goes (`strands.py`): whole with no sitting open, else what touches the open one. A type's
-    section stands among the kernel's strands and takes the place of none. `text`: where the text of a sitting is."""
+    section stands among the kernel's strands and takes the place of none. `text`: where the text of a sitting is; `opens`: whether
+    one may be opened now."""
     chat = kind in (RunKind.CHAT, RunKind.PLANNING)
     facts, d, next_line = inp.facts, inp.descriptor, inp.next_line[0] if inp.next_line is not None else None
     if inp.open_sittings:
         return [*_blocks(strands.sitting(d, facts, inp.open_sittings[-1], next_line, uncut, inp.zone, chat)),
                 *_type_blocks(inp, kind, uncut, (s for s in d.views.sections if s.inside)),
                 *_blocks(strands.how(facts, uncut))]
-    return [*_blocks(strands.programme(d, facts, inp.next_line, inp.unit_in_progress, text, uncut, chat)),
+    return [*_blocks(strands.programme(d, facts, inp.next_line, inp.unit_in_progress, text, uncut, chat, opens)),
             *_blocks(strands.points(d, facts, next_line, uncut)),
             *_blocks(strands.last_sittings(d, facts, uncut, ids=chat)),
             *_type_blocks(inp, kind, uncut, (s for s in d.views.sections if s.outside)),
@@ -424,12 +429,13 @@ def _weight(block: _Block) -> int:
 
 def _fit(blocks: List[_Block], uncut: bool) -> Tuple[List[str], List[str]]:
     """The summary's lines from its blocks (module docstring, "Bounds"). Fixed blocks whole. The room left under
-    `SUMMARY_MAX` first reserves every other block's cut line, so a cut section can always say so; then each such
+    `SUMMARY_MAX`, which grows by the blocks that add room, first reserves every other block's cut line, so a cut section can always say so; then each such
     block, in order, is whole when it fits its own budget and the room, else cut to the smaller of the two."""
     if uncut:
         return [line for b in blocks for line in b.lines], []
     reserve = {i: len(_note(b, b.budget)) + 1 for i, b in enumerate(blocks) if b.id}
-    room = SUMMARY_MAX - 1 - sum(b.size for b in blocks if not b.id) - sum(reserve.values())
+    added = min(sum(b.size for b in blocks if b.adds_room), LINE_STATE_MAX)
+    room = SUMMARY_MAX + added - 1 - sum(b.size for b in blocks if not b.id) - sum(reserve.values())
     lines: List[str] = []
     cut: List[str] = []
     for i, block in enumerate(blocks):
@@ -447,8 +453,9 @@ def _fit(blocks: List[_Block], uncut: bool) -> Tuple[List[str], List[str]]:
     return lines, cut
 
 
-def render_summary(inp: SummaryInput, kind: RunKind, uncut: bool = False) -> Summary:
-    """The summary of one run (module docstring); `uncut` is `client/now.md`'s form (no anchor lines, nothing cut)."""
+def render_summary(inp: SummaryInput, kind: RunKind, uncut: bool = False, line_state: bool = True) -> Summary:
+    """The summary of one run (module docstring); `uncut` is `client/now.md`'s form (no anchor lines, nothing cut);
+    `line_state` False: without how the next line's things stand, for a reader that plans no sitting and whose read left it out."""
     facts = inp.facts
     if kind is RunKind.REMINDER:
         head = [texts.SUMMARY_HEADER, texts.STATUS_LINE.format(status=_status(inp))]
@@ -508,10 +515,11 @@ def render_summary(inp: SummaryInput, kind: RunKind, uncut: bool = False) -> Sum
     if kind is RunKind.CHAT and span is None and inp.plan_ahead is None and not inp.open_sittings:
         blocks.append(_Block(tuple(_still_to_tell(inp, uncut)), "still to tell", TELL_MAX))
     # Where the text of a sitting is: in a pause none opens, and a page knows nothing of the conversation.
-    opens = span is None and not uncut and kind is RunKind.CHAT and not lines_wait
+    may_open = span is None and kind is RunKind.CHAT and not lines_wait
+    opens = may_open and not uncut
     if opens and not inp.open_sittings:
         blocks.append(_Block(tuple(_reason_gone(inp, texts.REASON_GONE))))
-    blocks.extend(_strand_blocks(inp, tuple(_sitting_text(inp)) if opens else (), uncut, kind))
+    blocks.extend(_strand_blocks(inp, tuple(_sitting_text(inp)) if opens else (), uncut, kind, may_open and line_state))
     planning = bool(PLANNING & set(steps))
     tail = [*(_direction(inp, uncut) if planning else ()), _today(inp, _agreed(facts)),
             *(_ids(inp) if planning or _in_check(facts) else ()), *_policies(inp.switches)]
