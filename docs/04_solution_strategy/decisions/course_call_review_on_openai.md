@@ -7,9 +7,7 @@ User guide: none — the guide does not say which model reviews a call
 **Scope:** `src/domain/coaching_types/learning/call_tries.py` (`REVIEW_EXECUTION`),
 `src/services/coaching_types/learning/tutor_call_review_task.py`, `src/services/user_notification_service.py`
 (`notify(run_execution=)`), `src/infrastructure/task_execution_resolver.py` (`run_execution_override`),
-`src/agents/core/smart_response_agent.py`, `src/domain/turn_event.py` (`TurnEvent.outside`); since 2026-12-29 also
-`src/domain/project.py` (`BACKGROUND_EXECUTION`), `src/composition/coaching_checker_setup.py`,
-`src/services/coaching/plan_check_task.py`
+`src/agents/core/smart_response_agent.py`, `src/domain/turn_event.py` (`TurnEvent.outside`)
 
 ## Context
 
@@ -21,7 +19,7 @@ cached prefix, and a cold start is priced by the model. OpenAI's list price for 
 
 - The first run of the first try of a course's review goes on OpenAI, tier `PERFORMANCE`, thinking effort `high`. A
   redelivery, every later try, a call sent again, a review of a project that is no course, and every other run of the
-  project stay on the project's own setting (the call reading and the plan check: see the section of 2026-12-29).
+  project stay on the project's own setting.
 - The setting is declared in code beside the retry settings and travels as one run's own setting
   (`notify(run_execution=)`, `RUN_EXECUTION_KEY`). A project already on that setting is not pinned: its run is the
   project's.
@@ -46,23 +44,3 @@ cached prefix, and a cold start is priced by the model. OpenAI's list price for 
 - A failed first try waits for the second (minutes) where another run would have rotated at once.
 - A pinned run whose account facts or skills could not be read sends what it could assemble: it has no stored prefix to
   fall back on.
-
-## 2026-12-29: the rule for every cold background run of a course
-
-A run that reads a warm cache stays on the project's model. A cold background run of a course goes on
-`domain.project.BACKGROUND_EXECUTION` (OpenAI, tier `PERFORMANCE`, effort `high`; the review's setting is this one), and
-if that model is unavailable, on the project's model.
-
-| Run | First try | Later tries |
-|---|---|---|
-| Review of a sent call | first run of try 1 | the project's setting |
-| Reading of a sent call, marks and bricks | try 1 | the project's setting |
-| Plan check | first delivery of its task (no retry counted) | the project's setting |
-
-**Stays on the project's model:** the lessons and every other turn of the chat, and the fold.
-
-- The fall back is the retry each task already has, not a second call inside one run: two full runs do not fit the
-  task's 30-minute deadline. Any failure of the first try leads there, not only an unavailable model.
-- A redelivery of a plan check runs on the project's setting whatever failed before it, a store failure included. A
-  check the coach queues again is a new task and starts on the background setting.
-- A type's own model does not apply to the background setting (`type_model` compares provider and tier).

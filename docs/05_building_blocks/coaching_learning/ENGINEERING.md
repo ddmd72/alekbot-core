@@ -452,9 +452,7 @@ the project has a programme; before that a call, its file and its review are wha
   in the note of its sample; the can-dos of its task are recorded beside it, for the lessons, and no phrase is kept from it.
 - **A sent call of a course is read whole before its review** (`call_read_task.py`, the `/worker` task
   `coaching_call_read`; its docstring is the table of every outcome; on unless `COACHING_TALK_READ` is off). One model
-  call, on `BACKGROUND_EXECUTION` at the first try and on the project's own execution setting at a later one
-  ([`decisions/course_call_review_on_openai.md`](../../04_solution_strategy/decisions/course_call_review_on_openai.md);
-  `src/agents/coaching_call_reader_agent.py`; its instruction is the domain
+  call on the project's own execution setting (`src/agents/coaching_call_reader_agent.py`; its instruction is the domain
   text `call_reading_texts.py`, no Firestore prompt) marks each of the learner's answers: followed Lelik or not, what
   helped, how it was said, its mistakes. The reader is given the talk alone, never the sheet or the task. Code writes
   `learning:not_followed` for each answer marked not followed, quoting the learner's line by its place in the file, then

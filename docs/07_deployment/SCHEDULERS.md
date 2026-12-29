@@ -273,8 +273,7 @@ Answers (`src/services/coaching/plan_check_task.py`): 200 `skipped` with `no_coa
 `not_an_open_programme`, `no_programme` or `not_due` (a redelivery after the result, or a check a newer one replaced),
 all before the model is called; 200 `{"findings": n}`; 503 `check_failed` or `stale`, delivered again; the third
 delivery (`MAX_CHECK_DELIVERIES`) writes the check `failed` and answers 200 `{"failed": n}`; 500 `store_failed`. One
-delivery makes one model call, on `BACKGROUND_EXECUTION` when no retry is counted and on the project's own execution
-setting on a redelivery, more only when its answer cannot be read.
+delivery makes one model call on the project's own execution setting, more only when its answer cannot be read.
 
 ### Coaching Plan Run
 

@@ -10,9 +10,8 @@ The `/worker` blueprint refuses an inactive user for a payload that names one; t
    every milestone's input, the text each plan was made by (`read_text`, the step's skill; none for a step on the
    kernel's common text), the log of the checks at the plateau,
    the parts of the programme's own pack copy the type's content comes from (`pack_reads.py`).
-3. **The call** (`run_checker`, composition's): the first delivery of a task (no retry counted) goes on
-   `BACKGROUND_EXECUTION`, since a check starts cold; a redelivery goes on the project's execution setting as stored
-   then.
+3. **The call** (`run_checker`, composition's): the project's execution setting as stored now goes with it, so a
+   changed setting changes the next check.
 4. **The result**: findings, then `findings_in`, in one transaction whose reads are compared with the log the rules
    ran over; a plan check or a unit plan in force that changed meanwhile is read again and the rule is asked again
    (`STALE_ATTEMPTS`), never the model. A result that is no longer due is dropped: a late result of an older version
@@ -51,7 +50,7 @@ from ...domain.coaching.projection import DocName
 from ...domain.coaching.records import PlanRecord, ProgrammeRoot, ValueRecord
 from ...domain.coaching.registry import CoachingRegistry
 from ...domain.coaching.store_calls import CommitNames, CommitReads, CommitWrites
-from ...domain.project import BACKGROUND_EXECUTION, Project, ProjectExecutionSetting
+from ...domain.project import Project, ProjectExecutionSetting
 from ...ports.coaching_store_port import CoachingStorePort
 from ...ports.project_store_port import ProjectStorePort
 from ...ports.user_repository import UserRepository
@@ -144,7 +143,7 @@ class PlanCheckTask:
                 logger.info("[CoachingPlanCheck] %s:%s:%s nothing done (%s)", user_id[:8], slug, record, check)
                 return {"skipped": check}, 200
             try:
-                found = await self._found(check, retries)
+                found = await self._found(check)
             except Exception as e:
                 return await self._failed(check, retries + 1, e)
             answer, status = await self._written(check, lambda reads, c, stamps: result_writes(
@@ -187,11 +186,10 @@ class PlanCheckTask:
     def _day(self, check: _Check, now: datetime) -> date:
         return client_day(now, check.zone, check.cutoff)
 
-    async def _found(self, check: _Check, retries: int) -> Tuple[CheckFinding, ...]:
+    async def _found(self, check: _Check) -> Tuple[CheckFinding, ...]:
         text = render_checker_input(await self._read(check), check.descriptor)
-        setting = BACKGROUND_EXECUTION if retries == 0 else check.project.execution
         found = await self._checker.run_checker(
-            check.user_id, check.account_id, check.slug, setting, text, check.project.template)
+            check.user_id, check.account_id, check.slug, check.project.execution, text, check.project.template)
         logger.info("[CoachingPlanCheck] %s: %d findings on %s", check.who, len(found), check.plan.envelope.id)
         return found
 

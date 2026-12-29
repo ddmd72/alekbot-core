@@ -1,6 +1,6 @@
 """
-The one model call of a coaching programme's independent reader: a text code assembled, asked on the execution setting
-its caller sends, answered by one JSON object that is read strictly. Shared by the plan checker
+The one model call of a coaching programme's independent reader: a text code assembled, asked on the project's own
+execution setting, answered by one JSON object that is read strictly. Shared by the plan checker
 (`agents/coaching_plan_checker_agent.py`), the talk reader (`agents/coaching_talk_reader_agent.py`) and the call reader
 (`agents/coaching_call_reader_agent.py`), which are each a `BaseAgent` of their own and hand their `_call_llm` to it.
 
@@ -19,12 +19,11 @@ caller names when it builds the call, and never a second one to fall back to: th
 (`COGNITIVE_PROCESS_…` and `OUTPUT_FORMAT_…`), where a prompt that cannot be assembled whole fails the call, or a text of
 the domain that ships with the code (`instruction`). Naming both, or neither, is refused. Out: one JSON object, read by `read_answer`.
 
-**The model** is that of `setting`, which comes with each message: the project's own execution setting, read fresh by
-the task, or `domain.project.BACKGROUND_EXECUTION` where the caller puts it in that one's place (the first try of a plan
-check and of a call reading). It is resolved with the project's type by `project_execution_override`, the function Smart's project turn resolves it with, so
+**The model** is the project's own execution setting. `setting` comes with each message, read fresh by the task, and is
+resolved with the project's type by `project_execution_override`, the function Smart's project turn resolves it with, so
 the two cannot drift; a setting with no thinking effort means the user's own default for Smart, as in the turn. No other
 model serves the call, neither another provider's nor a sibling the adapter would step to
-(`LLMRequest.no_model_fallback`): it would not be the one the setting names. The one step a call takes is the turn's own: a
+(`LLMRequest.no_model_fallback`): it would not be the one the owner chose. The one step a call takes is the turn's own: a
 type's model the provider does not know gives way to the setting's tier (`BaseAgent._call_llm`). An unavailable model
 fails the call, and the task retries it.
 

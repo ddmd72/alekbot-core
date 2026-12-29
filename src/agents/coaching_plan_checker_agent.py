@@ -15,10 +15,10 @@ memory, biography or notes, so the check cannot lean on the coach's own reasonin
 Firestore prompt (`COGNITIVE_PROCESS_…` and `OUTPUT_FORMAT_COACHING_PLAN_CHECKER`); a prompt that cannot be assembled
 whole fails the check, and no inline text exists. Out: one JSON object, read by `read_answer`.
 
-**The call** is `CoachingOneCall`'s (`infrastructure/coaching_one_call.py`): the execution setting of the message (the
-check task's: `BACKGROUND_EXECUTION` on a first delivery, the project's own on a redelivery; owner's decision of
-2026-12-29, decisions/course_call_review_on_openai.md), no other model, the cost recorded as the project's `plan_check`,
-an answer that cannot be read asked for again.
+**The call** is `CoachingOneCall`'s (`infrastructure/coaching_one_call.py`): the project's own execution setting (owner's
+decision of 2026-12-22: checking a plan is responsible and rare, so it runs on the model and the thinking level the
+project runs on), no other model, the cost recorded as the project's `plan_check`, an answer that cannot be read asked
+for again.
 
 `read_answer` and `response_schema` are given at construction because this package imports nothing of the coaching
 kernel but the host hooks (RFC §7.1). Never routed: no intent, no manifest entry, not registered with the coordinator;
@@ -92,7 +92,7 @@ class CoachingPlanCheckerAgent(BaseAgent):
 
 def check_message(user_id: str, account_id: str, slug: str, setting: ProjectExecutionSetting,
                   text: str, project_type: Optional[str] = None) -> AgentMessage:
-    """The message the check task sends: the project, the execution setting of this delivery, the type, the input. The
+    """The message the check task sends: the project, its execution setting and type as read now, and the checker's input. The
     queue retries the whole task, so the call makes no transient retry of its own."""
     return AgentMessage.create(
         sender="coaching_plan_check_task", recipient=f"{AGENT_TYPE}_agent_{user_id}", intent=AgentIntent.QUERY,

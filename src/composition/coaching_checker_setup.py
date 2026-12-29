@@ -26,7 +26,7 @@ from ..domain.coaching_types.learning.call_marks import Mark, read_marks
 from ..domain.coaching_types.learning.call_reading_texts import RESPONSE_SCHEMA as CALL_READING_SCHEMA
 from ..domain.coaching_types.learning.call_reading_texts import call_reading_instruction
 from ..domain.exceptions import TalkReaderUnavailable
-from ..domain.project import BACKGROUND_EXECUTION, Project, ProjectExecutionSetting
+from ..domain.project import Project, ProjectExecutionSetting
 from ..ports.prompt_content_store import PromptContentStore
 from ..services.coaching.plan_check_task import CheckerUnavailable, PlanChecker, ReadText, RunChecker
 from ..services.coaching.talk_read_task import AskModel
@@ -124,13 +124,11 @@ def build_call_bricks_reader(factory: Any, prompt_log: Optional[PromptContentSto
 async def _call_read(factory: Any, prompt_log: Optional[PromptContentStore], account_id: str, project: Project, text: str,
                      reading: CallReading) -> Any:
     """What the reading's own reader of an answer returned: a failed response raises `TalkReaderUnavailable` with its error; a
-    build failure raises. The first try, the one in a hurry, runs on `BACKGROUND_EXECUTION`; a later one on the project's
-    setting."""
-    setting = BACKGROUND_EXECUTION if reading.in_a_hurry else project.execution
+    build failure raises."""
     agent = await factory.build_coaching_call_reader_agent(project.user_id, reading)
     try:
         response: AgentResponse = await agent.process(call_message(
-            project.user_id, account_id, project.slug, setting, text, project.template))
+            project.user_id, account_id, project.slug, project.execution, text, project.template))
     finally:
         await _flush(prompt_log, "CoachingCallRead")
     if response.status is not AgentStatus.SUCCESS:

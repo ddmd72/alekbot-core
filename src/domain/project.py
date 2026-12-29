@@ -25,7 +25,7 @@ import re
 import pydantic
 from datetime import datetime, timedelta, timezone
 from enum import Enum
-from typing import Any, Dict, Final, List, Optional, Sequence, Tuple, Union
+from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -104,13 +104,6 @@ class ProjectExecutionSetting(BaseModel):
     provider: str
     tier: PerformanceTier
     thinking_effort: Optional[str] = None
-
-
-# What a cold background run of a course goes to first, in place of the project's setting: such a run cannot count on
-# the project's warm cache (owner's rule, decisions/course_call_review_on_openai.md). Its later tries run on the
-# project's setting.
-BACKGROUND_EXECUTION: Final[ProjectExecutionSetting] = ProjectExecutionSetting(
-    provider="openai", tier=PerformanceTier.PERFORMANCE, thinking_effort="high")
 
 
 class ProjectSessionState(BaseModel):
