@@ -10,6 +10,7 @@ covers:
   src/domain/project_fold_inputs.py
   src/domain/project_fold_request.py
   src/domain/project_packages.py
+  src/domain/project_policy.py
   src/domain/project_prompt.py
   src/domain/project_registry.py
   src/domain/project_template.py
@@ -688,6 +689,14 @@ project with a `materials` catalogue (`start_modules`: catalogue `kind=materials
 the specialist's catalogue names it as already attached and does not suggest it. The Area no longer suggests `sources`:
 it sits in `retired_catalogues`, which keeps its fixed prefix `SR` for the projects that have one. A project's modules
 are stored on its record, so a project created before keeps exactly the modules it has.
+
+**A type's policy** is the optional `policy:` of its `template.yaml` (`src/domain/project_policy.py`, `TypePack.policy`;
+it is no part of the composed template): the rules of what runs how in the type's projects, asked for with
+`ProjectPackages.policy(type)`. Its one rule, `first_try`, names an execution setting for the first try of a background
+work (`BackgroundWork`: `call_review`, `call_reading`, `plan_check`); a work not named, and every later try, runs on the
+project's own setting. Chat turns and the fold are always on that setting, since they read the cached prefix. Learning
+names the first two works; Goal and Area write no policy
+([`decisions/project_type_policy.md`](../../04_solution_strategy/decisions/project_type_policy.md)).
 
 The procedure is written in two layers. `src/skills/projects/common/SKILL.md` (`ProjectPackages.common_text`; the
 loader reads it, an unknown file beside it fails startup) holds what is the same in every type: the gates code keeps,

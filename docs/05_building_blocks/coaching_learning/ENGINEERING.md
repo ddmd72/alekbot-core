@@ -452,7 +452,8 @@ the project has a programme; before that a call, its file and its review are wha
   in the note of its sample; the can-dos of its task are recorded beside it, for the lessons, and no phrase is kept from it.
 - **A sent call of a course is read whole before its review** (`call_read_task.py`, the `/worker` task
   `coaching_call_read`; its docstring is the table of every outcome; on unless `COACHING_TALK_READ` is off). One model
-  call on the project's own execution setting (`src/agents/coaching_call_reader_agent.py`; its instruction is the domain
+  call, the first try on OpenAI as the type's policy says (below) and a later one on the project's own execution setting
+  (`src/agents/coaching_call_reader_agent.py`; its instruction is the domain
   text `call_reading_texts.py`, no Firestore prompt) marks each of the learner's answers: followed Lelik or not, what
   helped, how it was said, its mistakes. The reader is given the talk alone, never the sheet or the task. Code writes
   `learning:not_followed` for each answer marked not followed, quoting the learner's line by its place in the file, then
@@ -487,8 +488,10 @@ the project has a programme; before that a call, its file and its review are wha
   same `tutor_call_review` task with its number and a schedule time, no scheduler and no task type of their own; the
   hours are waking ones, since a review that comes through answers in the channel. Its header says that it is late, for
   the learner to be told so, and its records are of the call's day like those of a first review.
-- **The first run of the first try goes on OpenAI** (`call_tries.REVIEW_EXECUTION`: tier `PERFORMANCE`, thinking
-  `high`), not on the project's setting; a redelivery, every later try and a call sent again run on the project's. The
+- **The first try of the reading and the first run of the review's first try go on OpenAI** (`policy:` of the type's
+  `template.yaml`, works `call_reading` and `call_review`: tier `performance`, thinking `high`;
+  [`decisions/project_type_policy.md`](../../04_solution_strategy/decisions/project_type_policy.md)), not on the project's
+  setting; a redelivery, every later try and a call sent again run on the project's. The review's
   task hands it to `notify(run_execution=)`; what Smart does with such a run is in the smart orchestrator's map, § 6
   ([`decisions/course_call_review_on_openai.md`](../../04_solution_strategy/decisions/course_call_review_on_openai.md)).
   The call's text is outside material, so its event says so (`TurnEvent.outside`) and stays a user item there.

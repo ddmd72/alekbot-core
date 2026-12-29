@@ -1540,7 +1540,8 @@ subscribes to known attributes.
   words and never translates it. Before each scene of the intake's call Lelik tells the learner their side of it whole,
   and the review holds no fact against them that he left out.
 - **A sent call is read whole before its review** (the task `coaching_call_read`, on unless `COACHING_TALK_READ` is
-  off): a model on the project's own setting marks every answer of the learner's, code writes `learning:not_followed`
+  off): a model, on the first try the one the type's policy names
+  (`../04_solution_strategy/decisions/project_type_policy.md`) and later the project's own, marks every answer of the learner's, code writes `learning:not_followed`
   for each one not followed, and the review gets the marks as one reader's opinion. A failed reading lets the review go
   without them and is tried again by itself. A call of the intake is read at the same time for what it shows of each form and
   phrase of the pack: verdicts and labels in speaking, by the rules of the reading of §5.7 (hook 10), so the map holds them before
