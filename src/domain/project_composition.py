@@ -55,6 +55,9 @@ Pack shape (unknown keys refused)::
     status_owner: coaching             # optional, a coaching type only: the programme keeps the Passport's status
                                        # line (its mirror, COACHING_PLATFORM_RFC §5.4.5), so the fold carries it
                                        # through and refuses a status of its own; the owner's close still sets it
+    policy: {first_try: {<work>: {provider: <name>, tier: <tier>, thinking_effort: <effort>}}}
+                                       # optional: what the type's background work runs on (`project_policy`, which
+                                       # parses it); not part of the composed template
 
 A pack's registry may carry its type's rules for the line (`rules`, `project_template.LedgerRules`): the template loader
 resolves the name the pack's `template.yaml` gives (with the pack's `code`) before the pack reaches `parse_type_pack`,
@@ -77,6 +80,7 @@ from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from typing import Any, Dict, FrozenSet, List, Mapping, Optional, Sequence, Set, Tuple, Union
 
+from .project_policy import ProjectPolicy, parse_project_policy
 from .subproject import SUBPROJECT_STATE_MAX_CHARS
 from .project_template import (
     COACHING_CLASS,
@@ -134,7 +138,7 @@ class TypePack:
     """A project type: its sections inside the core, its status values (`close_statuses`: those the owner's close of a
     project records; a type without them cannot be closed), log tags, own registries, the catalogue kinds it suggests
     (kind -> fixed prefix), the retired kinds whose prefix still holds, the modules a new project of it starts with
-    (module name and parameters, in attach order) and its notes folder."""
+    (module name and parameters, in attach order), its notes folder and its policy (what its background work runs on)."""
 
     project_type: ProjectType
     max_chars: int
@@ -152,6 +156,7 @@ class TypePack:
     coaching: bool = False                 # a coaching type (module docstring, pack shape)
     mode_owner: Optional[str] = None       # `COACHING_CLASS` when the programme keeps the project's mode
     status_owner: Optional[str] = None     # `COACHING_CLASS` when the programme keeps the Passport's status line
+    policy: ProjectPolicy = dataclass_field(default_factory=ProjectPolicy)
 
     def fixed_prefix(self, kind: str) -> Optional[str]:
         """The fixed prefix of a catalogue kind, suggested or retired; None for any other kind."""
@@ -214,7 +219,7 @@ def parse_type_pack(raw: Any) -> TypePack:
     _known(top, "pack", required=("type", "max_chars", "status_values"),
            optional=("brief_heading", "has_due", "sections", "log_tags", "ledgers", "catalogues", "notes_folder",
                      "retired_catalogues", "start_modules", "close_statuses", "coaching", "mode_owner",
-                     "status_owner"))
+                     "status_owner", "policy"))
     try:
         project_type = ProjectType(top["type"])
     except ValueError:
@@ -255,7 +260,8 @@ def parse_type_pack(raw: Any) -> TypePack:
                       for i, entry in enumerate(_list(top.get("ledgers", []), "pack.ledgers"))),
         catalogues=catalogues, notes_folder=notes, retired_catalogues=retired,
         start_modules=_start_modules(top.get("start_modules", []), "pack.start_modules"),
-        coaching=coaching, mode_owner=mode_owner, status_owner=status_owner)
+        coaching=coaching, mode_owner=mode_owner, status_owner=status_owner,
+        policy=parse_project_policy(top.get("policy", {}), "pack.policy"))
 
 
 def _catalogue_prefixes(raw: Any, where: str) -> Dict[str, str]:
