@@ -77,6 +77,7 @@ from .lesson_call import LESSON_CALL_KEEP
 from .lesson_ops import homework_set
 from .lesson_rule import CALL_FIELD, IN_PART, LESSON_THINGS, SHEET_FIELD, CourseThings, is_word, item_labels
 from .lesson_sheet import GIVES, LOOK_FOR, CallStands, HeldCall, Sheet, Waiting, call_of, left_open, sheet_of, sheet_text, sheet_waiting
+from .line_state import LINE_READS
 from .pages import ITEMS_FOLDER, NO_CORNER, WORDS_LEDGER, WORDS_PAGE
 from .practice import LESSON, last_lessons
 from .vocabulary import (ASKED_SKILLS, CALL_PACE, CALL_RESULT, CALL_TASK, CALL_UNREAD, CAN_DO_ATTEMPT, CHECK_TASK, ERROR, HOMEWORK_DONE, ITEM_LABEL, NOT_FOLLOWED,
@@ -103,6 +104,7 @@ def _labels_of_plan(touched: Tuple[str, ...]) -> Tuple[str, ...]:
 READS: Final[Tuple[PageRead, ...]] = (
     PageRead(PageSource.LEDGER, WORDS_LEDGER), PageRead(PageSource.DUE_VALUES, ITEM_LABEL, line_keys=_labels_of,
                                                              plan_keys=_labels_of_plan),
+    *LINE_READS,
     *(PageRead(PageSource.EVIDENCE, kind, days=EVIDENCE_DAYS) for kind in (*WORKED, CALL_UNREAD, HOMEWORK_DONE)))
 
 TASK_CAP: Final[int] = 400                  # of a task's words: longer than any of a pack

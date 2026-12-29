@@ -712,7 +712,8 @@ unless a live file of the project stands at that very path: then it is the file,
 The summary is the run-start hook's answer (hook 1), called by Smart directly on every run of a coaching project,
 whatever the playbook pilot's setting. It sits where the Learning state block sits today, a keyed turn-local part at
 the end of the last user message, never stored (`src/agents/core/smart_response_agent.py:1075-1079`). Its worst case
-is under 6,000 characters (a test on a fixture with every kind due and an intake at work).
+is under 6,000 characters (a test on a fixture with every kind due and an intake at work), and up to 1,700 more while
+`Views.line_state` stands in it.
 
 | Run kind | Kernel sections | Type sections (Learning) |
 |---|---|---|
@@ -747,7 +748,9 @@ come right, in work and not reached, in the first line when that was said and wh
 each thing the line names or the plan works on was answered today or before; the key and the parts due in the coach's
 answer; the open points its plan works on, each there alone until it is answered in this sitting; the type's sections that ask to stand there, and how the client wants to be coached. A type's section
 (`SummarySection`, §5.5.5) can show only what the plan works on (`Facts.standing.touched`) and says where it stands, outside a sitting (`outside`), inside one (`inside`) or both, and with `always` also in a reminder and a small message of the day; one too long for every message has another form for where nothing is cut (`whole`: `client/now.md`, the fold); it is
-placed among the kernel's strands and can take the place of none. `Views.beside_line` gives a few words beside a plan line the strands name.
+placed among the kernel's strands and can take the place of none. `Views.beside_line` gives a few words beside a plan line the strands name. `Views.line_state` says, right under the next line of a chat in
+which a sitting may be opened, how each thing it names stands with the client, whatever sitting showed it; it is never cut, the summary's
+bound grows by its length, and the type keeps that to 1,700 characters (`decisions/learning_line_state.md`).
 
 **What a line names** is the type's declaration on the box that makes sittings (`named`: `NamedThings`): the fields of
 a plan line that hold ids, the evidence that answers one and what counts as a success, the pages where an id is looked
@@ -817,7 +820,7 @@ running unit back to its first plan, at most the 140 days of the look-back (§5.
 unit's plan versions, which the next line's read brings anyway; the evidence of two weeks once, when the type declares
 kinds that answer, or back to the day the line at hand was begun when that is longer ago; what the type's sections
 declare (`views.state`). What falls due is read to a limit, so with a sitting open a read that says which keys its line
-stands on (`line_keys`), or its plan touches (`plan_keys`), is of those keys instead: nothing due on them is lost to the limit. So the cost grows with the unit, never with the course. **For a type that declares open points** the same queries reach
+stands on (`line_keys`), or its plan touches (`plan_keys`), is of those keys instead: nothing due on them is lost to the limit. With none open, a chat (no other run) also reads what `Views.line_state` needs: `line_values`, of the keys the next line makes, and `line_evidence`. So the cost grows with the unit, never with the course. **For a type that declares open points** the same queries reach
 further, since a point outlives its unit: the sittings and the evidence that answers go back to the look-back, and the plan versions are those of every unit and of the programme plans. The log of `unit`, which tells the versions that came into
 force, is read beside them, and the days its taught things are checked on beside the last reads: more documents, and no
 round trip more. That cost grows with the last 140 days, and by the plan versions, a few a unit, with the course. These reads run at the same time as the
@@ -920,7 +923,7 @@ whether its text is in front of the model; the model never has to remember any o
    the sources the vocabulary allows them (a speaking sample comes from a call), and an item's evidence key is a value of the
    type's `page_by` field where the kind has it, else what its `about` names (P16d). An item of evidence the type `held` (Learning: 5
    attempts at reading, 3 at writing, 3 calls read) is part of the exit row, with how many there are. The section is at most 1,000
-   characters; the summary's worst case stays under 6,000.
+   characters; the summary's worst case stays under 6,000 (`Views.line_state` aside, §5.3.4).
 6. **What a reply knows that records do not.** The question just asked and the next probe live in the bot's per-reply
    thread note, which the host already keeps across folds; Smart hides that note today whenever a state block shows,
    and the coaching summary must never hide it (a test). Learning's `FOLD.md` asks the fold to carry an answer given

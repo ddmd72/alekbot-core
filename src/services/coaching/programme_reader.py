@@ -30,7 +30,7 @@ Every other read is the pages' own. P13's fixed reader (`EngineReader.facts`) ta
 
 Public interface:
     ProgrammeReader(store, registry, services)
-    read(user_id, slug, package, day, floor, state=False) -> SummaryInput
+    read(user_id, slug, package, day, floor, state=False, line_state=False) -> SummaryInput
     descriptor(package) -> TypeDescriptor, switches(package) -> Switches
     services(package) -> Optional[TypeServices]
 """
@@ -74,7 +74,7 @@ class ReadProgramme(Protocol):
     """`ProgrammeReader.read`, for the parts that are given it alone."""
 
     def __call__(self, user_id: str, slug: str, package: str, day: date, floor: date,
-                 state: bool = False) -> Awaitable[SummaryInput]: ...
+                 state: bool = False, line_state: bool = False) -> Awaitable[SummaryInput]: ...
 
 
 class ProgrammeReader:
@@ -95,9 +95,10 @@ class ProgrammeReader:
         return self._services.get(package)
 
     async def read(self, user_id: str, slug: str, package: str, day: date, floor: date,
-                   state: bool = False) -> SummaryInput:
+                   state: bool = False, line_state: bool = False) -> SummaryInput:
         """The programme as of client day `day`; `floor` is the programme's first day (the root's `start_on`), the
-        earliest any window reaches. `state`: with the longer read of a chat and of the day's message. A failed read raises."""
+        earliest any window reaches. `state`: with the longer read of a chat and of the day's message; `line_state`, with it: what says how
+        the things of the next line stand too, for a chat and its page alone. A failed read raises."""
         entry = self._registry.entry(package)
         d = entry.descriptor
         attributes = d.attributes
@@ -143,7 +144,8 @@ class ProgrammeReader:
                 standing = replace(standing, points=PointsRead(
                     wide, unit.plans, unit.units, every, programmes=unit.programmes, programme=unit.programme))
                 first.append(wide)
-            reads = state_reads(d, (day - min(first)).days if first else 0, open_line, standing.touched)
+            reads = state_reads(d, (day - min(first)).days if first else 0, open_line, standing.touched,
+                                unit.line[1] if line_state and unit.line is not None else None)
             ledgers = tuple(r for r in reads if r.source is PageSource.LEDGER)
             taught = taught_things(d, replace(facts, standing=standing), unit.line[0] if unit.line is not None else None)
             facts, (check, passed), extra, checks = await asyncio.gather(

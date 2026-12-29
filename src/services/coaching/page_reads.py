@@ -4,7 +4,7 @@ Hook 1 builds no page.
 
 A page that declares nothing reads nothing. A limited read asks one more than it may give, so what is left out is
 known without counting it. The page's evidence kinds share one query, at the longest of their windows and never
-before the programme's first day, and each kind keeps its own window. A failed read raises, as every read of a page.
+before the programme's first day, and each read keeps its own window. A failed read raises, as every read of a page.
 
 What a chat's summary needs of the type (`strands.state_reads`) is read by the same rules at the run's start
 (`ProgrammeReader`), but all at once, since the client waits for it, and each read fails alone (`read_state`).
@@ -33,6 +33,7 @@ from ...utils.logger import logger
 from .pack_reads import read_copy, read_parts
 
 T = TypeVar("T")
+_EVIDENCE = frozenset({PageSource.EVIDENCE, PageSource.LINE_EVIDENCE})       # one query serves them
 
 
 class Once:
@@ -54,8 +55,12 @@ async def read_page_extra(store: CoachingStorePort, services: Optional[TypeServi
     values: Dict[str, Tuple[ValueRecord, ...]] = {}
     ledgers: Dict[str, Tuple[Mapping[str, Any], ...]] = {}
     cut: List[str] = []
+    partly: List[str] = []
     for read in (r for r in reads if r.keys is not None):       # a line's own: it cannot be cut
-        values[read.name] = (await store.values_of(programme.user_id, programme.slug, read.name, read.keys or ())).records
+        page = await store.values_of(programme.user_id, programme.slug, read.name, read.keys or ())
+        values[read.answer] = page.records
+        if page.skipped:
+            partly.append(read.answer)
     for name in (r.name for r in reads if r.source is PageSource.ATTRIBUTE and r.keys is None):
         found = await once(("values", name), partial(
             store.values_by_key, programme.user_id, programme.slug, name, PAGE_READ_LIMIT + 1))
@@ -75,10 +80,10 @@ async def read_page_extra(store: CoachingStorePort, services: Optional[TypeServi
         if len(rows) > PAGE_READ_LIMIT:
             cut.append(name)
     parts = tuple(r.name for r in reads if r.source is PageSource.PACK_PART)
-    windows = {r.name: r.days for r in reads if r.source is PageSource.EVIDENCE}
+    evidence = tuple(r for r in reads if r.source in _EVIDENCE)
     copy = await _copy(store, programme, facts, once) if parts else None
-    return PageExtra(values=values, ledgers=ledgers, cut=tuple(cut),
-                     evidence=await _evidence(store, programme, windows, facts.day, start_on, once) if windows else {},
+    return PageExtra(values=values, ledgers=ledgers, cut=tuple(cut), partly=tuple(partly),
+                     evidence=await _evidence(store, programme, evidence, facts.day, start_on, once) if evidence else {},
                      parts=await read_parts(store, programme, copy, parts) if copy is not None else {},
                      held_parts=copy.parts if copy is not None else None)
 
@@ -86,14 +91,14 @@ async def read_page_extra(store: CoachingStorePort, services: Optional[TypeServi
 async def read_state(store: CoachingStorePort, services: Optional[TypeServices], programme: ProgrammeRef,
                      reads: Tuple[PageRead, ...], facts: Facts, start_on: date) -> PageExtra:
     """The reads of a chat's strands, at once; the evidence kinds share one query, so they fail together."""
-    evidence = tuple(r for r in reads if r.source is PageSource.EVIDENCE)
-    groups = [*([evidence] if evidence else []), *((r,) for r in reads if r.source is not PageSource.EVIDENCE)]
+    evidence = tuple(r for r in reads if r.source in _EVIDENCE)
+    groups = [*([evidence] if evidence else []), *((r,) for r in reads if r.source not in _EVIDENCE)]
 
     async def alone(group: Tuple[PageRead, ...]) -> PageExtra:
         try:
             return await read_page_extra(store, services, programme, group, facts, start_on, Once())
         except Exception as e:      # its strand says so; the others, and the rest of the summary, still show
-            names = tuple(r.name for r in group)
+            names = tuple(r.answer for r in group)
             logger.error("[CoachingRead] %s:%s %s not read: %s: %s", programme.user_id[:8], programme.slug,
                          ", ".join(names), type(e).__name__, e, exc_info=True)
             return PageExtra(unread=names)
@@ -104,16 +109,17 @@ async def read_state(store: CoachingStorePort, services: Optional[TypeServices],
                      parts={k: v for e in found for k, v in e.parts.items()},
                      held_parts=next((e.held_parts for e in found if e.held_parts is not None), None),
                      ledgers={k: v for e in found for k, v in e.ledgers.items()},
-                     cut=tuple(n for e in found for n in e.cut), unread=tuple(n for e in found for n in e.unread))
+                     cut=tuple(n for e in found for n in e.cut), unread=tuple(n for e in found for n in e.unread),
+                     partly=tuple(n for e in found for n in e.partly))
 
 
-async def _evidence(store: CoachingStorePort, programme: ProgrammeRef, windows: Mapping[str, int], day: date,
+async def _evidence(store: CoachingStorePort, programme: ProgrammeRef, reads: Tuple[PageRead, ...], day: date,
                     start_on: date, once: Once) -> Dict[str, Tuple[EvidenceRecord, ...]]:
-    since = max(start_on, day - timedelta(days=max(windows.values())))
-    found = (await once(("evidence", since.isoformat(), *windows), partial(
-        store.evidence_since, programme.user_id, programme.slug, since, tuple(windows)))).records
-    return {kind: tuple(e for e in found if e.evidence_kind == kind
-                        and day - timedelta(days=days) <= e.envelope.on <= day) for kind, days in windows.items()}
+    since, kinds = max(start_on, day - timedelta(days=max(r.days for r in reads))), tuple(dict.fromkeys(r.name for r in reads))
+    found = (await once(("evidence", since.isoformat(), *kinds), partial(
+        store.evidence_since, programme.user_id, programme.slug, since, kinds))).records
+    return {r.answer: tuple(e for e in found if e.evidence_kind == r.name
+                            and day - timedelta(days=r.days) <= e.envelope.on <= day) for r in reads}
 
 
 async def _copy(store: CoachingStorePort, programme: ProgrammeRef, facts: Facts, once: Once) -> Optional[PackCopy]:

@@ -100,7 +100,7 @@ async def test_a_call_broken_off_leaves_the_line_to_go_on_from_there(world):
     world.night()
     turn = await world.turn()
     note = turn.note
-    assert "begun on 1 day: Mon 2027-03-08" in note and "no answer yet: G02, G03 →" in note
+    assert "begun on 1 day: Mon 2027-03-08" in note and "still to come: G02, G03 →" in note
     assert "The lesson on u1:l1 is open." in (await turn.lesson("open")).result_str
 
 

@@ -148,7 +148,7 @@ def fold_text(inp: SummaryInput, day: date, held: bool, found: Iterable[Found], 
     if last is not None and not inp.open_sittings:
         parts.append("\n".join(line for strand in strands.last_held(inp.descriptor, last, True, inp.zone)
                                for line in strand.lines))
-    parts.append(render_summary(inp, RunKind.CHAT, uncut=True).text)
+    parts.append(render_summary(inp, RunKind.CHAT, uncut=True, line_state=False).text)
     if places.strip():
         parts.append(places.strip())
     if failed:

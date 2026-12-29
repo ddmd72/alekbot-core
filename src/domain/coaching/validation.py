@@ -54,7 +54,7 @@ from .extension.boxes import Box, listed
 from .extension.dues import CardKind
 from .extension.services import TypeServices
 from .extension.steps import ChecklistItem, ChecklistKind, Held
-from .extension.views import PageRead, PageSource
+from .extension.views import OF_NEXT_LINE, PageRead, PageSource
 from .extension.vocabulary import VALUE_FIELD, Attribute, EvidenceKind, FieldKind, KeyKind, MergeRule, Vocabulary
 from .facts import LOOKBACK_DAYS
 from .kernel_vocabulary import KERNEL_PAGES, KERNEL_VOCABULARY
@@ -143,7 +143,8 @@ def _fits(part: str, shapes: Tuple[str, ...]) -> bool:
 
 def _reads(d: TypeDescriptor) -> Tuple[Tuple[str, Tuple[PageRead, ...]], ...]:
     """What the type's views read beside the facts, by who asks: each page, and the chat's strands."""
-    return *((f"page {p.name}", p.reads) for p in d.views.pages), ("state", state_reads(d))
+    return *((f"page {p.name}", p.reads) for p in d.views.pages), ("state", (
+        *state_reads(d), *(r for r in d.views.state.reads if r.source in OF_NEXT_LINE)))
 
 
 def _named_problems(d: TypeDescriptor) -> List[str]:
@@ -252,9 +253,12 @@ def _plan_problems(box: Box) -> Iterable[str]:
 def _page_read_problem(read: PageRead, d: TypeDescriptor) -> Optional[str]:
     v = d.vocabulary
     asked = read.line_keys is not None or read.plan_keys is not None
-    if read.keys is not None or (asked and read.source is not PageSource.DUE_VALUES):
+    if read.source is PageSource.LINE_VALUES:
+        if read.keys is not None or read.line_keys is None or read.plan_keys is not None:
+            return f"{read.name!r}: a read of the next line's values says which keys the line makes, and nothing else of keys"
+    elif read.keys is not None or (asked and read.source is not PageSource.DUE_VALUES):
         return f"{read.name!r}: the keys of a {'line' if read.plan_keys is None else 'plan'} are for a read of what falls due, and made by the kernel"
-    if read.source is PageSource.EVIDENCE:
+    if read.source in (PageSource.EVIDENCE, PageSource.LINE_EVIDENCE):
         if v.evidence_kind(read.name) is None:
             return f"undeclared evidence kind {read.name!r}"
         return None if 0 < read.days <= LOOKBACK_DAYS else f"{read.name!r}: a window of 1 to {LOOKBACK_DAYS} days"
@@ -263,7 +267,7 @@ def _page_read_problem(read: PageRead, d: TypeDescriptor) -> Optional[str]:
     if read.source is PageSource.DUE_VALUES:
         due = any(a.key == read.name and a.due_field for a in _attributes(v))
         return None if due else f"{read.name!r} declares no date its values fall due on"
-    if read.source is PageSource.ATTRIBUTE:
+    if read.source in (PageSource.ATTRIBUTE, PageSource.LINE_VALUES):
         keyed = any(a.key == read.name and a.key_kind is KeyKind.KEYED_OPEN for a in _attributes(v))
         return None if keyed else f"{read.name!r} is no attribute of open keys (the facts hold every other)"
     if read.source is PageSource.PACK_PART:
@@ -455,6 +459,8 @@ def descriptor_problems(d: TypeDescriptor, assets: TypeAssets) -> Tuple[str, ...
             problem = _page_read_problem(read, d)
             if problem:
                 say(f"{where}: reads: {problem}")
+            elif read.source in OF_NEXT_LINE and where != "state":
+                say(f"{where}: reads: {read.name!r}: what is read of the next line is for a chat's sections alone")
         for name in _repeated(tuple(f"{r.source.value} {r.name}" for r in reads)):
             say(f"{where}: reads: {name!r} is read twice")
     for problem in _named_problems(d):

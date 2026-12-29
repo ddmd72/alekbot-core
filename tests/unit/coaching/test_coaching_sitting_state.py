@@ -386,7 +386,7 @@ finished: p1 warm stand, alone
 did not come right: p3 new drill
 in work: p2 left first
 not reached: p4 the whole round
-  right today: right · right on an earlier day: left · no answer yet: both → client/evidence/2027-03.md; grep the id in client/gear.md
+  toward finishing this line: right today: right · right on an earlier day: left · still to come: both → client/evidence/2027-03.md; grep the id in client/gear.md
 `sitting_state` in your answer: p1 to p4, each as it stands after this reply
 """
 

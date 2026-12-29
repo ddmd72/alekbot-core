@@ -443,6 +443,44 @@ def test_only_a_read_of_what_falls_due_goes_by_the_plans_ids():
                     "kernel",)
 
 
+def _next_line_read(**over):
+    return PageRead(**{"source": PageSource.LINE_VALUES, "name": "toy:skill_label", "line_keys": lambda line: tuple(line.get("sides") or ()), **over})
+
+
+@pytest.mark.parametrize("over, problem", [
+    ({"line_keys": None}, "says which keys the line makes"), ({"plan_keys": lambda ids: ids}, "says which keys the line makes"),
+    ({"name": "toy:level"}, "'toy:level' is no attribute of open keys"), ({"days": 3}, "a window of days is for evidence alone")])
+def test_a_read_of_the_next_lines_values_is_a_chats_alone_and_says_which_keys(over, problem):
+    def problems(read):
+        return descriptor_problems(replace(D, views=replace(D.views, state=replace(D.views.state, reads=(read,)))), ASSETS)
+    assert problems(_next_line_read()) == () and [problem in said for said in problems(_next_line_read(**over))] == [True]
+    page = replace(D.views.pages[0], reads=(_next_line_read(),))
+    [said] = descriptor_problems(replace(D, views=replace(D.views, pages=(page, *D.views.pages[1:]))), ASSETS)
+    assert said.endswith("what is read of the next line is for a chat's sections alone")
+
+
+def test_the_next_lines_values_are_read_only_with_no_sitting_open_and_a_line_that_has_some():
+    d = replace(D, views=replace(D.views, state=replace(D.views.state, reads=(_next_line_read(),))))
+
+    def asked(*args, **more):
+        return [(r.keys, r.answer) for r in state_reads(d, *args, **more) if r.source is PageSource.LINE_VALUES]
+    line = {"sides": ("left", "right")}
+    assert asked(next_line=line) == [(("left", "right"), "line_values:toy:skill_label")]
+    assert asked() == asked(next_line={"sides": ()}) == asked(0, line, None, line) == []
+
+
+def test_a_longer_window_for_the_next_line_leaves_the_other_readers_of_the_kind_theirs():
+    line = PageRead(PageSource.LINE_EVIDENCE, "toy:remark", days=100)
+    reads = (PageRead(PageSource.EVIDENCE, "toy:remark", days=14), line)
+    d = replace(D, views=replace(D.views, state=replace(D.views.state, reads=reads)))
+    assert descriptor_problems(d, ASSETS) == ()
+
+    def asked(*args, **more):
+        return [(r.answer, r.days) for r in state_reads(d, *args, **more) if r.name == "toy:remark"]
+    assert asked(30, next_line={}) == [("toy:remark", 14), ("line_evidence:toy:remark", 100)]
+    assert asked(30) == asked(30, {}, None, {}) == [("toy:remark", 14)]
+
+
 # ----------------------------------------------------------------------------- the turns of a part
 
 

@@ -24,14 +24,17 @@ the kernel sets among its strands:
 | `learning:call_found` | the chat; what happened in its scene also in an ordinary day's message | what the last reviewed call left for the next lesson, until one took it up, and what its review noted of its story (`call_found.py`) |
 | `learning:call_unread` | every run that speaks to the learner, a small day's message and a reminder too | the sent calls nobody has read yet (`call_unread.py`), which also say so beside the plan line a call was held for |
 
+**Under the next line**, in a chat in which a lesson may be opened, stands how each thing the line names stands with this learner
+(`Views.line_state`, `line_state.py`): it is no section, since the kernel puts it with the line and never cuts it.
+
 While the course is in its intake the words, the checks, the phrases on hold and the lessons' size rest (`Rests`, `steps.py`).
 
 The daily message's event already carries the day's words and the phrases of the last two lessons, so no section repeats
 them there; and on the way back or in a pause none but the first and the unread calls stand, since what waits is no part of that one small
 thing. What the homework was stands in the chat with the lesson that set it, and in an open lesson beside its state.
 What the chat and the day's message read for them beside the facts, on every run
-(`strands.READS`): the words file, the labels whose check falls due first, or those of the open line's items, and the evidence
-of two weeks; a call's review
+(`strands.READS`): the words file, the labels whose check falls due first, or those of the open line's items; with no lesson open also the
+labels and can-do values of the next line's things; and the evidence of two weeks, the answers back to the look-back; a call's review
 reads nothing more. The budgets are bytes, room for the fullest ordinary case; the kernel cuts what exceeds one and says
 so. Text that a learner or the tutor wrote is quoted as data.
 
@@ -60,6 +63,7 @@ from .call_unread import UNREAD_CALL
 from .lesson_rule import CourseThings
 from .lesson_size import lesson_size
 from .level_count import LevelSection
+from .line_state import LineState
 from .pack import HALVES
 from .pages import pages
 from .typical_mistakes import Cover, mistakes_page
@@ -206,4 +210,4 @@ def views(layers: Iterable[str], covers: Iterable[Cover] = (), things: CourseThi
     halves = tuple(half for half in HALVES if half in held)
     return Views(pages=(mistakes_page(covers, halves), *pages(layers, halves, AnswersSince(things))), sections=(
         *SECTIONS[:1], level, *([_marks_section(things)] if lessons_read else []), *SECTIONS[1:], tasks, CALL_FOUND, UNREAD_CALL, SHEET_SECTION),
-                 page_by="skill", state=StateView(reads=strands.READS), beside_line=_beside_line)
+                 page_by="skill", state=StateView(reads=strands.READS), beside_line=_beside_line, line_state=LineState(things))

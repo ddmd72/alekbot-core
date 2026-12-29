@@ -19,7 +19,7 @@ from .extension.pack import PackContent, PackRecords, PackSpec, PlanCount
 from .extension.services import ProgrammeRef, TypeServices
 from .extension.steps import (ChecklistItem, ChecklistKind, ClientWait, ExitWrite, Held, Milestone, Rests, StepsSpec, StepUse,
                               TypeStep, TypeStepKind)
-from .extension.views import (FeedRender, Page, PageExtra, PageRead, PageSource, StateView,
+from .extension.views import (LINE_STATE_MAX, FeedRender, Page, PageExtra, PageRead, PageSource, StateView,
                               SummarySection, Views)
 from .extension.vocabulary import (Attribute, BreakKind, EvidenceKind, FieldKind, FieldSpec, KeyKind, Layer,
                                    MergeRule, Origin, PlanFields, StandingScheme, TypeFact, TypeFactKind, Vocabulary)
@@ -54,7 +54,7 @@ __all__ = [
     "Attribute", "BoundProgramme", "Box", "BreakKind", "COMMON_TEXT", "CardKind", "CardsFound", "CheckProgress",
     "ChecklistItem", "ChecklistKind", "ClientWait", "CoachingRun", "DayLine", "DayMessage", "DayPlan", "DayRow", "DueKind", "DueLine", "DuesSpec", "EntryStatus",
     "EvidenceKind", "EvidenceRecord", "ExitWrite",
-    "Facts", "FeedRender", "FieldKind", "FieldSpec", "Flag", "FoldItem", "FoldResult", "FoldTalk", "FoldTurn", "FoldWrite", "Gap", "Held", "KeptState", "KeptText", "KeyKind", "KnownMark", "LOOKBACK_DAYS", "Layer", "LineRule", "MAX_EVIDENCE_NOTE",
+    "Facts", "FeedRender", "FieldKind", "FieldSpec", "Flag", "FoldItem", "FoldResult", "FoldTalk", "FoldTurn", "FoldWrite", "Gap", "Held", "KeptState", "KeptText", "KeyKind", "KnownMark", "LINE_STATE_MAX", "LOOKBACK_DAYS", "Layer", "LineRule", "MAX_EVIDENCE_NOTE",
     "MergeRule", "Milestone",
     "NEXT_LINE_FIELD", "NamedThings", "NamelessLine", "OpenPoints", "Opener", "Origin", "Outcome", "PACK_COPY_AT_FRAME", "PACK_COPY_AT_START", "PACK_VERSION",
     "PackContent", "PackPassport", "PackRecords", "PackSpec", "Page", "PageExtra", "PageRead", "PageSource", "PartStands", "PlanCount", "PlanFields", "PlanPart", "PlanRecord", "Planned", "Practice", "ProgrammeRef", "Rests",

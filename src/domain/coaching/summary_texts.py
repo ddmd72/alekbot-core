@@ -261,6 +261,10 @@ ANSWERED_LOOSE: Final[str] = (
     "answered today outside this line's sittings, counts only once a sitting of it is opened today")
 ANSWERED_ELSEWHERE: Final[str] = "answered outside this line's sittings, so not counted"
 
+# How the things of a line were answered toward it: of its own sittings alone, whatever is on record elsewhere.
+TOWARD_LINE: Final[str] = "toward finishing this line: "
+STILL_TO_COME: Final[str] = "still to come"
+
 
 def answered_left_behind(days: Sequence[str]) -> str:
     """Under the answers of a line: what a report would still bring to it; `days`: the ids of each day, with the day."""
