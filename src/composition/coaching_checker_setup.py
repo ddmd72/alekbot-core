@@ -9,7 +9,9 @@ The talk reader's call is built here the same way (`make_run_talk_reader`): one 
 `process(talk_message(...))`, the log flushed before the answer or the failure goes back. So is the call reader's
 (`build_call_reader`): one `CoachingCallReaderAgent` per call, given Learning's instruction for it, its schema and its reader
 of an answer, which has to know how many answers the talk has. The bricks of a call are read by the same agent
-(`build_call_bricks_reader`), with an instruction of their own and the talk reader's shape of an answer."""
+(`build_call_bricks_reader`), with an instruction of their own and the talk reader's shape of an answer. Both run on what the
+type's policy answers for the reading of a call (`policy_of`; `in_a_hurry` is the first try), the project's own setting unless
+it names another."""
 from functools import partial
 from typing import Any, Awaitable, Callable, Dict, Mapping, Optional, Sequence, Tuple
 
@@ -27,6 +29,7 @@ from ..domain.coaching_types.learning.call_reading_texts import RESPONSE_SCHEMA 
 from ..domain.coaching_types.learning.call_reading_texts import call_reading_instruction
 from ..domain.exceptions import TalkReaderUnavailable
 from ..domain.project import Project, ProjectExecutionSetting
+from ..domain.project_policy import BackgroundWork, PolicyOf, default_policy
 from ..ports.prompt_content_store import PromptContentStore
 from ..services.coaching.plan_check_task import CheckerUnavailable, PlanChecker, ReadText, RunChecker
 from ..services.coaching.talk_read_task import AskModel
@@ -98,37 +101,40 @@ def build_talk_reader(factory: Any, prompt_log: Optional[PromptContentStore] = N
     return ask
 
 
-def build_call_reader(factory: Any, prompt_log: Optional[PromptContentStore] = None) -> AskMarks:
+def build_call_reader(factory: Any, prompt_log: Optional[PromptContentStore] = None,
+                      policy_of: PolicyOf = default_policy) -> AskMarks:
     """The reading of one call with the voice partner (`_call_read`)."""
 
     async def ask(account_id: str, project: Project, talk: str, language: str, count: int,
                   in_a_hurry: bool) -> Tuple[Mark, ...]:
-        marks: Tuple[Mark, ...] = await _call_read(factory, prompt_log, account_id, project, talk, CallReading(
+        marks: Tuple[Mark, ...] = await _call_read(factory, prompt_log, policy_of, account_id, project, talk, CallReading(
             call_reading_instruction(language), partial(read_marks, count=count), CALL_READING_SCHEMA, in_a_hurry))
         return marks
 
     return ask
 
 
-def build_call_bricks_reader(factory: Any, prompt_log: Optional[PromptContentStore] = None) -> AskBricks:
+def build_call_bricks_reader(factory: Any, prompt_log: Optional[PromptContentStore] = None,
+                             policy_of: PolicyOf = default_policy) -> AskBricks:
     """One request of a call of the intake for its bricks (`_call_read`)."""
 
     async def ask(account_id: str, project: Project, text: str, language: str, in_a_hurry: bool) -> Mapping[str, Any]:
-        answer: Mapping[str, Any] = await _call_read(factory, prompt_log, account_id, project, text, CallReading(
+        answer: Mapping[str, Any] = await _call_read(factory, prompt_log, policy_of, account_id, project, text, CallReading(
             call_brick_instruction(language), read_talk_answer, BRICKS_SCHEMA, in_a_hurry))
         return answer
 
     return ask
 
 
-async def _call_read(factory: Any, prompt_log: Optional[PromptContentStore], account_id: str, project: Project, text: str,
-                     reading: CallReading) -> Any:
+async def _call_read(factory: Any, prompt_log: Optional[PromptContentStore], policy_of: PolicyOf, account_id: str,
+                     project: Project, text: str, reading: CallReading) -> Any:
     """What the reading's own reader of an answer returned: a failed response raises `TalkReaderUnavailable` with its error; a
     build failure raises."""
+    setting = policy_of(project.template).execution(BackgroundWork.CALL_READING, reading.in_a_hurry, project.execution)
     agent = await factory.build_coaching_call_reader_agent(project.user_id, reading)
     try:
         response: AgentResponse = await agent.process(call_message(
-            project.user_id, account_id, project.slug, project.execution, text, project.template))
+            project.user_id, account_id, project.slug, setting, text, project.template))
     finally:
         await _flush(prompt_log, "CoachingCallRead")
     if response.status is not AgentStatus.SUCCESS:

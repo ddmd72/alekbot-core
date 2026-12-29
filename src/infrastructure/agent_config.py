@@ -442,7 +442,7 @@ class ProjectFoldAgentConfig:
 
 
 # CoachingPlanCheckerAgent (COACHING_PLATFORM_RFC §5.3.6): one call over a code-chosen input, run by the
-# coaching_plan_check worker task (never on the chat path), on the project's own execution setting.
+# coaching_plan_check worker task (never on the chat path), on the setting the task gives it.
 @dataclass
 class CoachingPlanCheckerConfig:
     # One model call: a plan and what it is checked against, read once, at the project's thinking effort.
@@ -475,7 +475,7 @@ class CoachingTalkReaderConfig:
 
 
 # CoachingCallReaderAgent: one call over the whole text of a call with the voice partner, run by the coaching_call_read worker
-# task (never on the chat path), on the project's own execution setting. The first try is bounded far below the talk reader:
+# task (never on the chat path), on the setting its caller gives it. The first try is bounded far below the talk reader:
 # the review of the call waits for it, and the learner for the review. A later try has nobody waiting, so its bounds are the
 # talk reader's.
 @dataclass
