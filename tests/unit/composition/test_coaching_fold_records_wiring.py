@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import src.composition.application_graph as application_graph
 from src.domain.coaching.registry import CoachingRegistry
 from src.domain.coaching_hooks import FoldRecords
+from src.domain.project_packages import ProjectPackages
 from src.services.coaching.kept_texts import KeptTexts
 from src.services.coaching.sitting_service import SittingService
 from tests.support import prod_graph as production
@@ -33,21 +34,21 @@ async def test_the_fold_runner_asks_the_hook_built_from_the_graphs_store_and_rea
 
 
 def test_the_types_whose_handoff_is_written_anew_are_the_registered_ones():
-    container = SimpleNamespace(workspace_service=object(), workspace_store=object(), project_texts=None,
+    container = SimpleNamespace(workspace_service=object(), workspace_store=object(), prompt_content_store=None, project_texts=None,
                                 project_awaiting_answers=None)
     for registry, packages in ((REGISTRY, {"learning"}), (CoachingRegistry.build([]), set())):
         fold = application_graph._project_fold_task(
-            container, SimpleNamespace(store=None, packages=None, sessions=SimpleNamespace(hints_stay=frozenset({"toy"}))),
+            container, SimpleNamespace(store=None, packages=ProjectPackages(types={}, modules={}), sessions=SimpleNamespace(hints_stay=frozenset({"toy"}))),
             SimpleNamespace(factory=None),
             SimpleNamespace(coaching_registry=registry, coaching_store=None), SimpleNamespace(read=None))
         assert fold.side.handoff_anew == packages and fold.side.hints_stay == {"toy"}
 
 
 def test_the_switch_of_what_a_fold_writes_is_read_at_each_fold(monkeypatch):
-    container = SimpleNamespace(workspace_service=object(), workspace_store=object(), project_texts=None,
+    container = SimpleNamespace(workspace_service=object(), workspace_store=object(), prompt_content_store=None, project_texts=None,
                                 project_awaiting_answers=None)
     fold = application_graph._project_fold_task(
-        container, SimpleNamespace(store=None, packages=None, sessions=SimpleNamespace(hints_stay=frozenset())),
+        container, SimpleNamespace(store=None, packages=ProjectPackages(types={}, modules={}), sessions=SimpleNamespace(hints_stay=frozenset())),
         SimpleNamespace(factory=None), SimpleNamespace(coaching_registry=REGISTRY, coaching_store=None),
         SimpleNamespace(read=None))
     for value, on in (("off", False), ("on", True)):

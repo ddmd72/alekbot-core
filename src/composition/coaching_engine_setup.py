@@ -161,7 +161,7 @@ def plan_after_cut(registry: CoachingRegistry, plan_runs: Optional[PlanRunQueue]
 def coaching_fold_passes(engine: CoachingEngine, reader: ProgrammeReader, writes: FoldWritesHook,
                          archive: ArchiveText) -> Tuple[FoldPass, ...]:
     """What else the fold can go over a coaching project's session for (`domain/project_fold_pass.py`); one more pass is one more
-    entry. Which of them a type has, and in what order, its policy says (`domain/project_policy.py`). `writes`: hook 9, the fold's own writer."""
-    if not engine.folds:
-        return ()
+    entry. Which of them a type has, and in what order, its policy says (`domain/project_policy.py`). `writes`: hook 9, the
+    fold's own writer. Built also with no type registered: a policy names it then too, and it asks nothing of a project whose
+    type has no half of the fold."""
     return (TalkPass(engine.store, engine.registry, reader.read, engine.folds, archive, writes),)
