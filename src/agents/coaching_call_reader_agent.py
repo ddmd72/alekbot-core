@@ -15,7 +15,8 @@ coaching type's own (`CallReading`, a value object of this agent alone, so it li
 plan checker's are, because an agent imports no type. The instruction is a text of the domain that ships with the code;
 there is no Firestore prompt for this agent.
 
-**The call** is `CoachingOneCall`'s (`infrastructure/coaching_one_call.py`): the project's own execution setting, no other
+**The call** is `CoachingOneCall`'s (`infrastructure/coaching_one_call.py`): the execution setting of the message
+(composition's: `BACKGROUND_EXECUTION` in a hurry, the project's own on a later try), no other
 model, the cost recorded as the project's `talk_read`, an answer that cannot be read asked for again and then failed.
 `in_a_hurry`: the review of the call waits for this reading, so it gets the short bounds (`COACHING_CALL_READER`).
 
@@ -95,8 +96,8 @@ class CoachingCallReaderAgent(BaseAgent):
 
 def call_message(user_id: str, account_id: str, slug: str, setting: ProjectExecutionSetting, talk: str,
                  project_type: Optional[str] = None) -> AgentMessage:
-    """The message the reading task sends: the project, its execution setting and type as read now, and the talk. The task
-    asks again by itself, so the call makes no transient retry of its own."""
+    """The message the reading task sends: the project, the execution setting of this try, the project's type, and the talk.
+    The task asks again by itself, so the call makes no transient retry of its own."""
     return AgentMessage.create(
         sender="coaching_call_read_task", recipient=f"{AGENT_TYPE}_agent_{user_id}", intent=AgentIntent.QUERY,
         payload={"slug": slug, "setting": setting, "project_type": project_type, "text": talk},

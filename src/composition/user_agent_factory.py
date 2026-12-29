@@ -934,7 +934,7 @@ class UserAgentFactory(AgentFactoryPort):
         """A plan checker for one check of a coaching programme (COACHING_PLATFORM_RFC §5.3.6), for the
         `coaching_plan_check` worker task. Like the fold agent: never routed, not cached, bound to the runtime so its
         call is billed (to the account) and recorded, with Smart's resolver and the user's settings, since it runs on
-        the project's execution setting. Raises when the user is unknown or inactive."""
+        a project execution setting. Raises when the user is unknown or inactive."""
         cached = await self.ensure_agents_for_user(user_id)
         ctx: _UserContext = cached["_user_context"]  # type: ignore[assignment]
         agent = create_coaching_plan_checker_agent(

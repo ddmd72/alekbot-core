@@ -28,7 +28,7 @@ from src.domain.coaching.summary import RunKind, render_summary
 from src.domain.coaching.names import COMMON_TEXT
 from src.domain.coaching.store_calls import CommitNames, CommitWrites
 from src.domain.exceptions import LLMServerError
-from src.domain.project import Project, ProjectArchive, ProjectExecutionSetting
+from src.domain.project import BACKGROUND_EXECUTION, Project, ProjectArchive, ProjectExecutionSetting
 from src.domain.skill import Skill
 from src.domain.user import UserBotConfig, UserProfile
 from src.infrastructure.agent_config import COACHING_PLAN_CHECKER
@@ -366,6 +366,25 @@ async def test_a_check_is_billed_to_its_owners_account(world):
     task._checker = replace(task._checker, run_checker=run_checker)
     assert await world.deliver(task=task) == ({"findings": 0}, 200)
     assert billed == [(USER, ACCOUNT, SLUG, CLAUDE)]
+
+
+@pytest.mark.parametrize("setting", [CLAUDE, BACKGROUND_EXECUTION])
+async def test_the_first_delivery_runs_on_the_background_setting_and_a_redelivery_on_the_projects(world, setting):
+    await world.record().update({"execution": setting.model_dump(mode="json")})
+    await world.write("plan", programme_item())
+    sent = []
+
+    async def run_checker(user_id, account_id, slug, setting, text, project_type):
+        sent.append(setting)
+        if len(sent) == 1:
+            raise RuntimeError("toy crash")
+        return ()
+
+    task = world.task_over(REGISTRY)
+    task._checker = replace(task._checker, run_checker=run_checker)
+    assert await world.deliver(task=task, retries=0) == ({"error": "check_failed"}, 503)
+    assert await world.deliver(task=task, retries=1) == ({"findings": 0}, 200)
+    assert sent == [BACKGROUND_EXECUTION, setting]
 
 
 def test_the_queue_waits_longer_than_a_check_may_take_and_no_longer_than_it_can():

@@ -1540,7 +1540,7 @@ subscribes to known attributes.
   words and never translates it. Before each scene of the intake's call Lelik tells the learner their side of it whole,
   and the review holds no fact against them that he left out.
 - **A sent call is read whole before its review** (the task `coaching_call_read`, on unless `COACHING_TALK_READ` is
-  off): a model on the project's own setting marks every answer of the learner's, code writes `learning:not_followed`
+  off): a model (at the first try on `BACKGROUND_EXECUTION`, later on the project's own setting) marks every answer of the learner's, code writes `learning:not_followed`
   for each one not followed, and the review gets the marks as one reader's opinion. A failed reading lets the review go
   without them and is tried again by itself. A call of the intake is read at the same time for what it shows of each form and
   phrase of the pack: verdicts and labels in speaking, by the rules of the reading of §5.7 (hook 10), so the map holds them before
@@ -2508,6 +2508,8 @@ more, ≈ 110 code and ≈ 210 test lines more, most of them the five test files
 1. **The plan checker's model: closed by the owner on 2026-12-22.** Checking a plan is very responsible and infrequent
    work, so the check runs with the project's own execution setting (provider, tier, thinking level), read when the
    check runs and resolved by the function a project turn uses; a changed setting changes the next check. No knob.
+   **Changed on 2026-12-29:** the first delivery of a check runs on `BACKGROUND_EXECUTION`, a redelivery on the
+   project's setting (`decisions/course_call_review_on_openai.md`).
 2. **Archiving existing Learning projects** gates P5a and starts the gap.
 3. **The pack's can-do lists and its landing** (the half-level files, the map's order, splits and level fixes, the
    pack's §7) must be in `packs/es/` in §5.6.4's shape before P18, by the pack session; if late, P18 waits for them.

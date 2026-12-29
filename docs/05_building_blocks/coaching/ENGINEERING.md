@@ -751,7 +751,7 @@ Held: plan_check's due on the agenda (P19, from the computed exit).
 | `src/domain/coaching/unit_end.py` | which attempt and lineage a unit plan in force opens, what a `unit_result` holds, and the misses and the unscored attempts counted over a lineage's attempts |
 | `src/services/coaching/plan_check_queue.py`, `plan_check_task.py` | the write service's `on_check` (one `coaching_plan_check` task per `pending` or `retry` record, after its commit; that of a frame's first plan starts `FIRST_UNIT_WAIT_S` later, so that the unit planned after it in the same turn is there to be read); the `/worker` runner |
 | `src/services/coaching/check_log_read.py` | the read of the check's log, shared by a coach's write and the task |
-| `src/infrastructure/coaching_one_call.py` | the shape of an independent call, shared with the talk reader and Learning's call reader: the project's execution setting and no other model, a JSON schema, two re-asks, and one source of the instruction, a Firestore prompt (assembled whole or no call) or a given text |
+| `src/infrastructure/coaching_one_call.py` | the shape of an independent call, shared with the talk reader and Learning's call reader: the execution setting the caller sends and no other model, a JSON schema, two re-asks, and one source of the instruction, a Firestore prompt (assembled whole or no call) or a given text |
 | `src/agents/coaching_plan_checker_agent.py`, `src/composition/coaching_checker_setup.py` | the check's one model call: no tools, no history; built per check |
 
 - **The talk reader** (`src/agents/coaching_talk_reader_agent.py`, built per call by `make_run_talk_reader` in the same
@@ -770,11 +770,13 @@ Held: plan_check's due on the agenda (P19, from the computed exit).
   beginning raises `DayNotSeen`.
 - **With no registered type** nothing writes a `pending` record, so nothing is enqueued; a task that arrives
   answers `no_coaching_type` before any read or call.
-- **The model is the project's own** (the owner's decision of 2026-12-22, RFC §14 item 1): the task hands the agent the
-  project's stored execution setting, and `project_execution_override` resolves it, the function the project turn, the
-  fold and the keep-alive use. No other model serves a check: no other provider is asked, and the request forbids the
-  Claude adapter's own step to a sibling model (`LLMRequest.no_model_fallback`). An unavailable model is a failed
-  delivery.
+- **The model** (owner's decision of 2026-12-29,
+  [`course_call_review_on_openai.md`](../../04_solution_strategy/decisions/course_call_review_on_openai.md)): a task's
+  first delivery (no retry counted) goes on `domain.project.BACKGROUND_EXECUTION` (OpenAI, `PERFORMANCE`, effort `high`),
+  a redelivery on the project's stored execution setting. `project_execution_override` resolves either, the function the
+  project turn, the fold and the keep-alive use. No other model serves a delivery: no other provider is asked, and the
+  request forbids the Claude adapter's own step to a sibling model (`LLMRequest.no_model_fallback`). An unavailable
+  model is a failed delivery.
 - **Time and length.** The output ceiling is Smart's 64,000 tokens, thinking included. A call is cut at 1,200 s and
   the whole run, its re-asks included, at 1,320 s, inside the queue's and the service's 1,800 s. A model that writes
   slower than about 53 tokens a second meets the 1,200 s before the ceiling.

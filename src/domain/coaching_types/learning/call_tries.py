@@ -31,8 +31,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from typing import Final, List, Optional, Tuple
 
 from ...local_time import local_moment
-from ...project import ProjectExecutionSetting
-from ...user import PerformanceTier
+from ...project import BACKGROUND_EXECUTION, ProjectExecutionSetting
 
 RETRY_DELAYS_S: Final[Tuple[int, ...]] = (120, 780)         # after the first failure, after the second
 MAX_REVIEW_TRIES: Final[int] = len(RETRY_DELAYS_S) + 1
@@ -41,8 +40,7 @@ MAX_LATE_TRIES: Final[int] = 3
 LAST_TRY: Final[int] = MAX_REVIEW_TRIES + MAX_LATE_TRIES
 # Try 1 alone: a call comes at any hour, so its review cannot count on the project's warm cache, and a cold start
 # is cheaper here (decisions/course_call_review_on_openai.md). A later try runs on the project's own setting.
-REVIEW_EXECUTION: Final[ProjectExecutionSetting] = ProjectExecutionSetting(
-    provider="openai", tier=PerformanceTier.PERFORMANCE, thinking_effort="high")
+REVIEW_EXECUTION: Final[ProjectExecutionSetting] = BACKGROUND_EXECUTION
 _APART: Final[timedelta] = timedelta(hours=1)
 _A_DAY_S: Final[int] = 24 * 60 * 60
 

@@ -442,18 +442,19 @@ class ProjectFoldAgentConfig:
 
 
 # CoachingPlanCheckerAgent (COACHING_PLATFORM_RFC §5.3.6): one call over a code-chosen input, run by the
-# coaching_plan_check worker task (never on the chat path), on the project's own execution setting.
+# coaching_plan_check worker task (never on the chat path): the first delivery on `BACKGROUND_EXECUTION`, a redelivery on
+# the project's own execution setting.
 @dataclass
 class CoachingPlanCheckerConfig:
-    # One model call: a plan and what it is checked against, read once, at the project's thinking effort.
-    # Long like a project turn's own call, since the check thinks at the same level.
+    # One model call: a plan and what it is checked against, read once, at the thinking effort of its setting.
+    # Long like a project turn's own call, since the check may think at the same level.
     call_timeout_s: int = 1_200
     # The whole agent run (the prompt read, the call and its retries): one call at its full length, and re-asks in the
     # time left; under the task's 30-minute deadline, which leaves 480 s for its reads and commits.
     timeout_ms: int = 1_320_000
     # Retries of an answer that is no list of findings: the request again with the answer and what is wrong with it.
     max_parse_retries: int = 2
-    # The output ceiling, Smart's own: the check thinks at the project's level, and the thinking spends from the same
+    # The output ceiling, Smart's own: the check thinks at its setting's level, and the thinking spends from the same
     # budget, so a lower one would cut a long reasoning run on every paid delivery. All of it fits one call on a
     # model that writes about 53 tokens/s or faster; on a slower one `call_timeout_s` ends the call first.
     max_tokens: int = 64_000
@@ -475,9 +476,9 @@ class CoachingTalkReaderConfig:
 
 
 # CoachingCallReaderAgent: one call over the whole text of a call with the voice partner, run by the coaching_call_read worker
-# task (never on the chat path), on the project's own execution setting. The first try is bounded far below the talk reader:
-# the review of the call waits for it, and the learner for the review. A later try has nobody waiting, so its bounds are the
-# talk reader's.
+# task (never on the chat path): the first try on `BACKGROUND_EXECUTION`, a later one on the project's own execution setting.
+# The first try is bounded far below the talk reader: the review of the call waits for it, and the learner for the review.
+# A later try has nobody waiting, so its bounds are the talk reader's.
 @dataclass
 class CoachingCallReaderConfig:
     # One model call of the first try, and the whole agent run of it: the re-asks get only the time left.

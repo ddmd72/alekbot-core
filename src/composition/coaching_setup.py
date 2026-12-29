@@ -251,7 +251,8 @@ def learning_fold(deps: ServicesDeps, descriptor: TypeDescriptor) -> Optional[Ty
 # What a new Learning project starts on (owner decision): Claude at
 # PERFORMANCE with effort high, on LEARNING_MODEL and not on the one the tier names, which every user of the tier
 # shares. The project's record keeps the setting alone: the model is asked at every run, so a deploy or the knob moves
-# every course at once. The plan checker runs on its project's setting and type, so it follows.
+# every course at once. A redelivered plan check and a later call reading run on their project's setting and type, so they
+# follow.
 LEARNING_EXECUTION = ProjectExecutionSetting(provider="claude", tier=PerformanceTier.PERFORMANCE, thinking_effort="high")
 LEARNING_MODEL = "claude-opus-5-6"
 
