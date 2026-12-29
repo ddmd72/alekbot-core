@@ -45,7 +45,6 @@ from tests.unit.coaching.test_coaching_write_service import FRAME_A, FRAME_B, _t
 from tests.unit.coaching.write_world import DAY, MORNING, REGISTRY, ZONE, World, item, programme_item
 
 FINDINGS = "coaching_code_findings"
-FIRST, LATER = BACKGROUND_EXECUTION.provider, CLAUDE.provider       # who a first delivery asks, and a redelivery
 UNIT_PLAN = {"kind": "unit_plan", "for_": "u1", "outline": [{"drill": "toy stand"}], "in_force": True}
 
 
@@ -98,10 +97,10 @@ class CheckWorld(World):
     def record(self) -> Any:
         return self.kit.db.collection(PROJECTS).document(f"{USER}:{SLUG}")
 
-    def script(self, *answers: Any, provider: str = FIRST) -> None:
+    def script(self, *answers: Any, provider: str = "claude") -> None:
         self.rig.llms[provider].script = list(answers)
 
-    def requests(self, provider: str = FIRST) -> List[Any]:
+    def requests(self, provider: str = "claude") -> List[Any]:
         return self.rig.llms[provider].requests
 
     async def deliver(self, call: int = -1, retries: Optional[int] = None,
@@ -112,14 +111,12 @@ class CheckWorld(World):
         return await (task or self.task)(self.queue.calls[call]["payload"], headers)
 
     async def fail(self) -> None:
-        """The last task's every delivery fails at its provider: the first at one, the redeliveries at the other."""
+        """The last task's every delivery fails at the provider."""
         self.rig = CheckerRig()         # a later hour: the provider's breaker has closed since the last round
-        self.script(LLMServerError("toy provider down"))
-        self.script(*[LLMServerError("toy provider down")] * (MAX_CHECK_DELIVERIES - 1), provider=LATER)
+        self.script(*[LLMServerError("toy provider down")] * MAX_CHECK_DELIVERIES)
         for retries in range(MAX_CHECK_DELIVERIES):
             body, status = await self.deliver(retries=retries)
             assert status == (503 if retries + 1 < MAX_CHECK_DELIVERIES else 200), body
-        assert (len(self.requests()), len(self.requests(LATER))) == (1, MAX_CHECK_DELIVERIES - 1)
 
     def checks(self) -> List[Dict[str, Any]]:
         """The `plan_check` records as stored, oldest first."""
@@ -205,19 +202,19 @@ async def test_a_redelivery_after_the_result_calls_no_model_and_writes_nothing(w
     await world.deliver()
     before = world.values()
     assert await world.deliver(retries=1) == ({"skipped": "not_due"}, 200)
-    assert world.values() == before and world.rig.calls() == [FIRST] and list(world.raw(FINDINGS)) == ["find-1"]
+    assert world.values() == before and len(world.requests()) == 1 and list(world.raw(FINDINGS)) == ["find-1"]
 
 
 async def test_of_two_deliveries_at_once_one_result_is_written(world, monkeypatch):
     """Both found the check due and both asked the model; their commits meet, and the second one's result is dropped."""
     await world.write("plan", programme_item())
-    generate, both = world.rig.llms[FIRST].generate_content, asyncio.Barrier(2)
+    generate, both = world.rig.llms["claude"].generate_content, asyncio.Barrier(2)
 
     async def together(request):
         await asyncio.wait_for(both.wait(), 5)
         return await generate(request)
 
-    monkeypatch.setattr(world.rig.llms[FIRST], "generate_content", together)
+    monkeypatch.setattr(world.rig.llms["claude"], "generate_content", together)
     world.script(answer(FINDING), answer(FINDING))
     answers = await asyncio.gather(world.deliver(), world.deliver())
     assert len(world.requests()) == 2
@@ -243,13 +240,13 @@ async def test_a_result_that_comes_after_a_newer_versions_check_opened_is_droppe
     await _bound_first(world)
     await _new_setting_plan(world, "toy:park", "t-3")
     old = len(world.queue.calls) - 1
-    generate = world.rig.llms[FIRST].generate_content
+    generate = world.rig.llms["claude"].generate_content
 
     async def slow(request):
         await _new_setting_plan(world, "toy:home", "t-4")
         return await generate(request)
 
-    monkeypatch.setattr(world.rig.llms[FIRST], "generate_content", slow)
+    monkeypatch.setattr(world.rig.llms["claude"], "generate_content", slow)
     world.script(answer(FINDING))
     assert await world.deliver(call=old) == ({"skipped": "not_due"}, 200)
     assert world.raw(FINDINGS) == {}
@@ -272,7 +269,7 @@ async def _bound_first(world) -> None:
     world.script(answer())
     await world.deliver()
     assert not (await world.write("plan", bind("plan-1"), run=world.run("t-2"))).failed
-    world.rig.llms[FIRST].requests.clear()
+    world.rig.llms["claude"].requests.clear()
     world.clock.day(1)
 
 
@@ -342,31 +339,22 @@ async def test_two_projects_with_different_settings_are_each_checked_on_their_ow
     await world.store.create_root(USER, other, await world.store.read_root(USER, SLUG))
     await world.write("plan", programme_item())
     await world.write("plan", programme_item(), run=replace(world.run(), slug=other))
-    world.script(*[LLMServerError("toy provider down")] * 2)
-    assert [(await world.deliver(call=n, retries=0))[1] for n in (0, 1)] == [503, 503]
-    assert [(r.model_name, r.thinking) for r in world.requests()] == [("openai-performance", "high")] * 2
-    assert world.requests("claude") == world.requests("grok") == []
-    world.script(answer(), provider="claude")
+    world.script(answer())
     world.script(answer(), provider="grok")
-    assert [(await world.deliver(call=n, retries=1))[1] for n in (0, 1)] == [200, 200]
-    assert len(world.requests()) == 2
-    assert [(r.model_name, r.thinking) for r in world.requests("claude")] == [("claude-performance", "high")]
+    assert [(await world.deliver(call=n))[1] for n in (0, 1)] == [200, 200]
+    assert [(r.model_name, r.thinking) for r in world.requests()] == [("claude-performance", "high")]
     assert [(r.model_name, r.thinking) for r in world.requests("grok")] == [("grok-balanced", "low")]
 
 
 async def test_the_setting_is_read_when_the_check_runs_so_a_change_reaches_the_queued_one(world):
     await world.write("plan", programme_item())
-    world.script(LLMServerError("toy provider down"))
-    assert await world.deliver(retries=0) == ({"error": "check_failed"}, 503)
     await world.record().update({"execution": GROK.model_dump(mode="json")})
     world.script(answer(), provider="grok")
-    assert await world.deliver(retries=1) == ({"findings": 0}, 200)
-    assert len(world.requests()) == 1 and world.requests("claude") == []
-    assert world.requests("grok")[0].model_name == "grok-balanced"
+    assert await world.deliver() == ({"findings": 0}, 200)
+    assert world.requests() == [] and world.requests("grok")[0].model_name == "grok-balanced"
 
 
-@pytest.mark.parametrize("retries, runs_on", [(None, BACKGROUND_EXECUTION), (1, CLAUDE)])
-async def test_a_check_is_billed_to_its_owners_account(world, retries, runs_on):
+async def test_a_check_is_billed_to_its_owners_account(world):
     await world.write("plan", programme_item())
     billed = []
 
@@ -376,8 +364,8 @@ async def test_a_check_is_billed_to_its_owners_account(world, retries, runs_on):
 
     task = world.task_over(REGISTRY)
     task._checker = replace(task._checker, run_checker=run_checker)
-    assert await world.deliver(task=task, retries=retries) == ({"findings": 0}, 200)
-    assert billed == [(USER, ACCOUNT, SLUG, runs_on)]
+    assert await world.deliver(task=task) == ({"findings": 0}, 200)
+    assert billed == [(USER, ACCOUNT, SLUG, CLAUDE)]
 
 
 @pytest.mark.parametrize("setting", [CLAUDE, BACKGROUND_EXECUTION])
@@ -417,7 +405,7 @@ async def test_a_failed_check_asks_for_another_delivery_and_a_later_one_gives_th
     assert await world.deliver(retries=0) == ({"error": "check_failed"}, 503)
     assert world.statuses() == ["pending"]
     world.rig.prompt = whole
-    world.script(answer(), provider=LATER)
+    world.script(answer())
     assert await world.deliver(retries=1) == ({"findings": 0}, 200)
 
 
@@ -426,7 +414,7 @@ async def test_a_step_skill_that_cannot_be_read_fails_the_check_and_no_call_is_m
     world.skills.bodies.clear()
     with caplog.at_level(logging.ERROR):
         assert await world.deliver() == ({"error": "check_failed"}, 503)
-    assert "no skill toy-planning" in caplog.text and world.rig.calls() == []
+    assert "no skill toy-planning" in caplog.text and world.requests() == []
 
 
 async def test_the_last_delivery_writes_failed_the_summary_says_so_and_a_retry_brings_the_result(world):
@@ -502,7 +490,7 @@ async def test_the_coach_writes_plan_check_in_no_other_form(world, over):
 
 async def test_a_store_that_fails_asks_for_another_delivery_and_counts_no_failure(world, monkeypatch):
     await world.write("plan", programme_item())
-    world.script(answer(), answer(), provider=LATER)
+    world.script(answer(), answer())
     commit = world.store.commit
 
     async def down(*args, **kwargs):
