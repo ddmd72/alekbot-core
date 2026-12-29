@@ -10,12 +10,13 @@ from typing import Any, Dict, List
 import pytest
 
 from src.adapters.claude_adapter import ClaudeAdapter
+from src.adapters.openai_adapter import OpenAIAdapter
 from src.composition.coaching_setup import LEARNING_EXECUTION, LEARNING_MODEL
 from src.composition.project_setup import PROJECT_DEFAULT_EXECUTION
 from src.config.settings import load_settings
 from src.domain.exceptions import LLMClientError
 from src.domain.llm import LLMRequest
-from src.domain.project import Project, ProjectExecutionSetting
+from src.domain.project import BACKGROUND_EXECUTION, Project, ProjectExecutionSetting
 from src.domain.user import PerformanceTier
 from src.utils.logger import logger
 from tests.support.cloud_tasks_fake import FakeCloudTasksClient
@@ -228,8 +229,9 @@ async def test_a_model_the_provider_does_not_know_does_not_lock_the_course(open_
 
 
 async def test_the_courses_background_work_asks_for_its_types_model_and_falls_with_it(open_chats, monkeypatch):  # noqa: F811
-    """The fold and the plan check a turn queued, run as the queue runs them: each asks the type's model first, on a
-    prefix or a plan of the course, and goes to the tier's when the provider does not know it."""
+    """The fold and the plan check a turn queued, run as the queue runs them: on the project's setting each asks the
+    type's model first, on a prefix or a plan of the course, and goes to the tier's when the provider does not know it. The
+    fold is on that setting from its first delivery; the check from its second, after the background setting's model."""
     chats = await open_chats()
     for profile in ("project_fold", "coaching_plan_checker"):
         await seed_agent_prompt(chats.db, load_settings()["ENVIRONMENT_CONFIG"], profile)
@@ -245,12 +247,19 @@ async def test_the_courses_background_work_asks_for_its_types_model_and_falls_wi
     async def refuse(self: Any, request: LLMRequest) -> Any:
         asked.append(request.model_name)
         raise LLMClientError(f"model: {request.model_name}", http_status=404)
-    monkeypatch.setattr(ClaudeAdapter, "generate_content", refuse)
+    for adapter in (ClaudeAdapter, OpenAIAdapter):
+        monkeypatch.setattr(adapter, "generate_content", refuse)
     queued = {b["task_type"]: b for c in FakeCloudTasksClient.instances for b in c.created_bodies()}
-    for task in ("project_fold", "coaching_plan_check"):
-        asked.clear()
-        await chats.app.worker_handler.handle(queued[task])
-        assert asked[:2] == [LEARNING_MODEL, ClaudeAdapter.MODEL_TIERS[LEARNING_EXECUTION.tier]], (task, asked)
+    types_then_tiers = [LEARNING_MODEL, ClaudeAdapter.MODEL_TIERS[LEARNING_EXECUTION.tier]]
+    await chats.app.worker_handler.handle(queued["project_fold"])
+    assert asked[:2] == types_then_tiers, asked
+    asked.clear()
+    first, again = ({"X-CloudTasks-TaskName": "toy-check", "X-CloudTasks-TaskRetryCount": n} for n in ("0", "1"))
+    assert (await chats.app.worker_handler.handle(queued["coaching_plan_check"], headers=first))[1] == 503
+    assert asked == [OpenAIAdapter.MODEL_TIERS[BACKGROUND_EXECUTION.tier]]
+    asked.clear()
+    await chats.app.worker_handler.handle(queued["coaching_plan_check"], headers=again)
+    assert asked[:2] == types_then_tiers, asked
 
 
 async def test_the_block_says_who_keeps_the_mode(open_chats):  # noqa: F811
