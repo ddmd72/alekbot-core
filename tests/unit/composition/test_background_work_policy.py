@@ -13,12 +13,15 @@ from src.composition.coaching_setup import LEARNING_EXECUTION, LEARNING_MODEL, t
 from src.domain.agent import AgentResponse, AgentStatus
 from src.domain.call_text_file import CallTextEntry
 from src.domain.call_text_markdown import render_call_text_file
+from src.domain.exceptions import TalkReaderUnavailable
 from src.domain.notify_result import NotifyResult
 from src.domain.project import ProjectExecutionSetting
 from src.domain.project_policy import BackgroundWork, ProjectPolicy
 from src.domain.user import PerformanceTier
+from src.services.coaching_types.learning.call_read_task import CALL_READ_TASK
 from src.services.coaching_types.learning.tutor_call_review_task import TutorCallReviewTask
-from tests.unit.composition.test_application_graph_learning_course import open_chats  # noqa: F401  (a fixture)
+from tests.support.prod_graph import ACCOUNT_ID, USER_ID
+from tests.unit.composition.test_application_graph_learning_course import SLUG, open_chats  # noqa: F401  (a fixture)
 from tests.unit.composition.test_application_graph_learning_runs import _bodies, _Down, _reviews, _sent_call
 from tests.unit.domain.test_project_policy import SHIPPED
 from tests.unit.services.workspace_fakes import InMemoryWorkspaceStore
@@ -85,7 +88,7 @@ async def _review_runs(policy_of, own):
         notification_service=SimpleNamespace(notify=notify), ensure_agents=lambda user_id: answer(),
         course_cutoff=lambda user_id, slug: answer(4),
         call_record=SimpleNamespace(on_record=lambda *args: answer(((), None))),
-        again=lambda *args, **kwargs: answer(), policy_of=policy_of)
+        again=lambda *args, **kwargs: answer(), **({} if policy_of is None else {"policy_of": policy_of}))
     for attempt, retry in ((1, 0), (1, 1), (2, 0)):
         body, _ = await task({"user_id": "u1", "slug": "toy-project", "path": PATH, "attempt": attempt},
                              {"X-Cloudtasks-Taskname": "toy", "X-Cloudtasks-Taskretrycount": str(retry)})
@@ -97,7 +100,7 @@ async def _review_runs(policy_of, own):
     (_policy(BackgroundWork.CALL_REVIEW), OWN, [FIRST, None, None]),
     (_policy(BackgroundWork.CALL_REVIEW), FIRST, [None, None, None]),       # the project is there already
     (_policy(BackgroundWork.CALL_READING), OWN, [None, None, None]),
-    (None, OWN, [None, None, None]),
+    (None, OWN, [None, None, None]),        # a task given no lookup: the default policy
 ])
 async def test_the_first_run_of_a_review_alone_goes_on_the_policys_setting(policy_of, own, expected):
     assert await _review_runs(policy_of, own) == expected
@@ -135,3 +138,12 @@ async def test_a_sent_call_is_read_and_reviewed_on_openai_first_and_then_on_the_
         asked.clear()
         assert await chats.work(_bodies("tutor_call_review")[-1]) == {"status": "again_later"}
         assert asked[0] == expected
+
+    # This course has no pack, so its calls have no bricks to ask about: their reader is asked itself, as composed.
+    bricks = chats.app.worker_handler._tasks[CALL_READ_TASK]._reads.bricks
+    project = await chats.projects.get_project(USER_ID, SLUG)
+    for in_a_hurry, expected in ((True, first), (False, own)):
+        asked.clear()
+        with pytest.raises(TalkReaderUnavailable):          # the scripted answer is none of a bricks reader's
+            await bricks._ask(ACCOUNT_ID, project, "LEARNER 1: Line marker one", "Spanish", in_a_hurry)
+        assert asked and set(asked) == {expected}
