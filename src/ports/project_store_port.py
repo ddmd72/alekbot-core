@@ -1,7 +1,7 @@
 """Port: the projects of project channels and their sessions (docs/10_rfcs/PROJECT_CHANNELS_RFC.md §4, §5.2, §5.5)."""
 from abc import ABC, abstractmethod
 from datetime import date, datetime
-from typing import Callable, Dict, List, Optional, Sequence
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from ..domain.project import (
     AttachedModule,
@@ -23,6 +23,7 @@ from ..domain.project import (
     SnapshotReplace,
 )
 from ..domain.turn_note import ReplyNote, TurnNote
+from ..domain.project_fold_pass import AskedRequest, PassRequest
 from ..domain.project_mode import ProjectModeEntry
 from ..domain.project_spend import DaySpend
 from ..domain.subproject import StructureChange, StructureOutcome
@@ -259,6 +260,23 @@ class ProjectStorePort(ABC):
         (not None; `skipped` when True) replaces the stored one, the others stay. `extra_log_lines` replaces the stored
         list, never extends it (a re-applied computation rewrites the same list). True when stored; False (nothing
         written) when `fold_id` is not the pending fold (another fold, none, a cut since) or there is no such project."""
+
+    @abstractmethod
+    async def fold_requests(self, user_id: str, slug: str, fold_id: str, name: str) -> Tuple[AskedRequest, ...]:
+        """The requests of the pass `name` stored with the pending fold `fold_id`, in order, each with what came of it; none
+        when the pass has stored none, or `fold_id` is not the pending fold."""
+
+    @abstractmethod
+    async def save_fold_requests(self, user_id: str, slug: str, fold_id: str, name: str,
+                                 requests: Sequence[PassRequest]) -> bool:
+        """Store what the pass `name` asks, before it is asked; what is stored already stays as it is. False (nothing
+        written) when `fold_id` is not the pending fold. The cut and an abandon remove them with the fold."""
+
+    @abstractmethod
+    async def settle_fold_request(self, user_id: str, slug: str, fold_id: str, name: str, place: int,
+                                  answer: Optional[Mapping[str, Any]]) -> bool:
+        """The answer to the request at `place` (from 0) of the pass `name`, None when there is none to be had; either way it
+        is `settled`. False (nothing written) when `fold_id` is not the pending fold."""
 
     @abstractmethod
     async def claim_fold_notice(self, user_id: str, slug: str, fold_id: str, kind: str) -> bool:

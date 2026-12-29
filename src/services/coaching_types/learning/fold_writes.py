@@ -18,22 +18,23 @@ nor the phrases a call is told of are changed by it. Evidence goes through the r
 The fold may name the typical mistake an error is a case of, by an id it has read, and it can open no page. So the text of
 the course's page stands before the places. It is read only for a talk that has places, once a fold.
 
-**A finished assessment meeting is read once more** (the kernel's `ReadsTalk`; `services/coaching/talk_read_task.py`): the intake's sittings,
-the ones without a plan line, and no lesson yet. The list of the bricks goes out in one call or two (`talk_list.py`) with the same talk
-(`talk_shown.py`); each quote comes back as an item of the kind `brick`, judged and written like the fold's; the labels follow by rule from
+**A finished assessment meeting is gone over once more** (the kernel's `ReadsTalk`; `services/coaching/talk_pass.py`), by a pass of the
+fold: the intake's sittings, the ones without a plan line. The list of the bricks goes out in one request or two
+(`talk_list.py`), each with the numbers of the messages that can be quoted (`talk_shown.py`) and what is asked (`talk_brick_texts.py`);
+each quote comes back as an item of the kind `brick`, judged and written like the fold's; the labels follow by rule from
 what is on record then (`brick_label.py`). Without a shelf nobody knows how a brick stands, so no talk is read.
 
-**With `lessons` the lessons are read too** (`COACHING_TALK_READ`), every one somebody held: a day of words alone, for which code opened
-one, is none. The list is then a shorter one, what was missed gets a day to be asked again, and the request says what an exercise does not prove. The labels
-of forms and phrases in writing have one writer from there on. So a fold leaves it the gaps it will be asked about, and them alone (`_to_read`, `fold_gaps.ToRead`): which
+**The lessons are read too**, every one somebody held: a day of words alone, for which code opened
+one, is none. Their list is a shorter one, what was missed gets a day to be asked again, and the request says what an exercise does not prove. The labels
+of forms and phrases in writing have one writer. So a fold leaves it the gaps it will be asked about, and them alone (`_to_read`, `fold_gaps.ToRead`): which
 sittings are read, and what is on the list, is known at the fold from the records and the turns. A turn kept from the fold before, read already, counts as
-read again there, so a gap on it may be named one fold late. When a reading comes to nothing, the next fold names what is still without a label. A talk that holds a meeting of the intake beside a
+read again there, so a gap on it may be named one fold late. When a request comes to nothing, the next fold names what is still without a label. A talk that holds a meeting of the intake beside a
 lesson is read as the meeting is. Only for such a meeting does a plan wait (`plan_awaits`): what one lesson shows changes no map.
 
 A refusal, the write's own among them, is a reason in the kernel's log line and nothing else: ids, never the learner's words.
 
 Public interface:
-    LearningFold(record_word, ledger, things, mistakes=None, shelf=None, lessons_read=False)      the kernel's `TypeFold`, `KeepsGaps`, `ReadsTalk`
+    LearningFold(record_word, ledger, things, mistakes=None, shelf=None)      the kernel's `TypeFold`, `KeepsGaps`, `ReadsTalk`
                                                                   and `PlanAwaitsReading`;
                                                                   `mistakes`: the text of the page for a programme, its
                                                                   facts and the level answered (None: no list); `shelf`: see above
@@ -41,12 +42,11 @@ Public interface:
         .gaps(talk) -> tuple of Gap              awaitable
         .places(talk) -> str                     awaitable
         .write(item) -> FoldResult               awaitable
-        .reads_sitting(sitting), .requests(talk, reading), .items(…), .labels(…)      `ReadsTalk`
+        .reads_sitting(sitting), .requests(talk, reading), .check_answer(answer), .items(…), .labels(…)      `ReadsTalk`
         .plan_awaits(sitting) -> bool
         .brick_sources() -> BrickSources | None      the same for whoever counts the bricks of a call (`call_bricks.py`); None
                                                   without a shelf
     BrickSources(things, shelf, rows)             what the packs teach, the labels in force, and the phrases of the course
-    READER_LANGUAGE, READER_BRICKS, READER_NOTE               what `TalkRequest.given` holds for the reader's call
 """
 from __future__ import annotations
 
@@ -54,8 +54,9 @@ from dataclasses import dataclass, replace
 from typing import Any, Awaitable, Callable, FrozenSet, Mapping, Optional, Set, Tuple, Union
 
 from ....domain.coaching.api import (TRIAL_LINE, Facts, FoldItem, FoldResult, FoldTalk, FoldWrite, Gap, ProgrammeRef,
-                                     SittingRecord, TalkReading, TalkRequest, sitting_numbers)
+                                     PassRequest, SittingRecord, TalkReading, sitting_numbers)
 from ....domain.coaching_types.learning.boxes import LESSON
+from ....domain.coaching_types.learning.brick_answer import read_talk_answer
 from ....domain.coaching_types.learning.brick_label import brick_labels
 from ....domain.coaching_types.learning.call_course import course_language
 from ....domain.coaching_types.learning.fold_amends import FACT, LEAVE, Amended, amended
@@ -68,8 +69,9 @@ from ....domain.coaching_types.learning.lesson_ops import HOMEWORK_PARAM
 from ....domain.coaching_types.learning.lesson_rule import FOLD, CourseThings
 from ....domain.coaching_types.learning.pages import WORDS_LEDGER
 from ....domain.coaching_types.learning.talk_answer import brick_writes, read_answer
+from ....domain.coaching_types.learning.talk_brick_texts import talk_brick_text
 from ....domain.coaching_types.learning.talk_list import brick_calls
-from ....domain.coaching_types.learning.talk_shown import of_lessons, talk_text
+from ....domain.coaching_types.learning.talk_shown import messages_index, of_lessons
 from ....domain.workspace import WorkspaceCall, WorkspaceResult
 from ....utils.logger import logger
 from .lesson_desk import SITTING_STEP
@@ -78,7 +80,7 @@ FOLD_ORIGIN = "background:project_fold"
 _ALL_ROWS = 100_000                          # every phrase of the course: a cut list would call a kept one new
 _WORDS_REFUSED, _EVIDENCE_REFUSED = "the words file did not take it", "the record did not take it"
 
-READER_LANGUAGE, READER_BRICKS, READER_NOTE, _IDS = "language", "bricks", "note", "ids"
+_IDS = "ids"                                 # what a request keeps to read its answer by: the bricks it asked about
 
 RecordWord = Callable[..., Awaitable[WorkspaceResult]]              # `WordsLedgerService.learner_record`
 Ledger = Callable[[ProgrammeRef, str, int], Awaitable[Tuple[Mapping[str, Any], ...]]]  # `LearningServices.ledger`
@@ -101,7 +103,7 @@ def _is_lesson(sitting: SittingRecord) -> bool:
 
 
 def _reading(talk: FoldTalk, takes: Callable[[SittingRecord], bool], numbers: FrozenSet[int]) -> TalkReading:
-    """What of `numbers` is a sitting's that `takes` names, as the kernel finds it for a reading (`talk_read_queue.read_sittings`)."""
+    """What of `numbers` is a sitting's that `takes` names, as the kernel finds it for a reading (`talk_pass.read_sittings`)."""
     held = [(s, own) for s in talk.facts.recent_sittings if takes(s) and (own := sitting_numbers(s, talk.turns) & numbers)]
     return TalkReading(tuple(s for s, _ in held), frozenset(n for _, own in held for n in own))
 
@@ -112,14 +114,12 @@ class LearningFold:
     answer_kinds: FrozenSet[str] = ANSWER_KINDS
 
     def __init__(self, record_word: RecordWord, ledger: Ledger, things: CourseThings,
-                 mistakes: Optional[Mistakes] = None, shelf: Optional[ReadShelf] = None,
-                 lessons_read: bool = False) -> None:
+                 mistakes: Optional[Mistakes] = None, shelf: Optional[ReadShelf] = None) -> None:
         self._record_word = record_word
         self._ledger = ledger
         self._things = things
         self._mistakes = mistakes
         self._shelf = shelf
-        self._lessons_read = lessons_read
 
     def brick_sources(self) -> Optional[BrickSources]:
         return BrickSources(self._things, self._shelf, self._rows) if self._shelf is not None else None
@@ -127,13 +127,10 @@ class LearningFold:
     async def _rows(self, programme: ProgrammeRef) -> Tuple[Mapping[str, Any], ...]:
         return await self._ledger(programme, WORDS_LEDGER, _ALL_ROWS)
 
-    async def _held(self, read: ReadShelf, programme: ProgrammeRef) -> Shelf:
-        return replace(await read(programme), read_apart=self._lessons_read)
-
     async def _held_at(self, read: ReadShelf, talk: FoldTalk) -> Shelf:
-        """The same at a fold, with what the reading after it will get."""
-        shelf = await self._held(read, talk.programme)
-        return replace(shelf, to_read=self._to_read(talk, shelf)) if self._lessons_read else shelf
+        """The shelf at a fold, with what the pass after its writes will be asked about."""
+        shelf = await read(talk.programme)
+        return replace(shelf, to_read=self._to_read(talk, shelf))
 
     def _to_read(self, talk: FoldTalk, shelf: Shelf) -> ToRead:
         reading = _reading(talk, self.reads_sitting, frozenset(turn.number for turn in talk.turns))
@@ -183,11 +180,10 @@ class LearningFold:
                                        verdict.args, item.day, capped=False)
         return FoldResult(refused=_WORDS_REFUSED) if done.failed else FoldResult(written=(str(verdict.args.get("id") or "word"),))
 
-    # ------------------------------------------------------------------------- a finished sitting read once more
+    # ------------------------------------------------------------------------- a finished sitting gone over once more
 
     def reads_sitting(self, sitting: SittingRecord) -> bool:
-        return self._shelf is not None and (sitting.line == TRIAL_LINE or (
-            self._lessons_read and _is_lesson(sitting)))
+        return self._shelf is not None and (sitting.line == TRIAL_LINE or _is_lesson(sitting))
 
     def plan_awaits(self, sitting: SittingRecord) -> bool:
         return sitting.line == TRIAL_LINE
@@ -207,17 +203,20 @@ class LearningFold:
             return frozenset()
         return reading.numbers - (trial - lessons)
 
-    async def requests(self, talk: FoldTalk, reading: TalkReading) -> Tuple[TalkRequest, ...]:
-        if self._shelf is None:
+    async def requests(self, talk: FoldTalk, reading: TalkReading) -> Tuple[PassRequest, ...]:
+        messages = messages_index(talk, reading)
+        if self._shelf is None or not messages:         # nothing of it could be quoted
             return ()
-        calls = brick_calls(talk, self._things, await self._held(self._shelf, talk.programme), reading.numbers,
+        calls = brick_calls(talk, self._things, await self._shelf(talk.programme), reading.numbers,
                             self._lessons_alone(reading))
-        text, language = talk_text(talk, reading), course_language(talk.facts)
-        note = of_lessons(self._of_lessons(talk, reading))
-        return tuple(TalkRequest(text, f"{n} of {len(calls)}", {READER_LANGUAGE: language, READER_BRICKS: tuple(call.text.split("\n")),
-                                                               **({READER_NOTE: note} if note else {}), _IDS: call.ids}) for n, call in enumerate(calls, start=1))
+        language, note = course_language(talk.facts), of_lessons(self._of_lessons(talk, reading))
+        return tuple(PassRequest(talk_brick_text(language, messages, call.text, note), f"{n} of {len(calls)}", {_IDS: list(call.ids)})
+                     for n, call in enumerate(calls, start=1))
 
-    def items(self, talk: FoldTalk, reading: TalkReading, request: TalkRequest,
+    def check_answer(self, answer: Mapping[str, Any]) -> None:
+        read_talk_answer(answer)
+
+    def items(self, talk: FoldTalk, reading: TalkReading, request: PassRequest,
               answer: Mapping[str, Any]) -> Tuple[FoldWrite, ...]:
         found = read_answer(answer, request.given[_IDS])
         if found.unlisted or found.unread:
@@ -226,10 +225,10 @@ class LearningFold:
                         found.unread)
         return brick_writes(found)
 
-    async def labels(self, talk: FoldTalk, reading: TalkReading, requests: Tuple[TalkRequest, ...],
+    async def labels(self, talk: FoldTalk, reading: TalkReading, requests: Tuple[PassRequest, ...],
                      answers: Tuple[Mapping[str, Any], ...]) -> Tuple[FoldWrite, ...]:
         if self._shelf is None:
             return ()
         readings = [brick for request, answer in zip(requests, answers) for brick in read_answer(answer, request.given[_IDS]).bricks]
-        return brick_labels(talk, self._things, await self._held(self._shelf, talk.programme), readings, reading.numbers,
+        return brick_labels(talk, self._things, await self._shelf(talk.programme), readings, reading.numbers,
                             self._of_lessons(talk, reading))

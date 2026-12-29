@@ -44,6 +44,7 @@ from ...domain.coaching_hooks import COACHING_PLAN_RUN_ORIGIN
 from ...domain.notification_kind import NotificationKind
 from ...domain.notify_result import NotifyResult, is_empty_answer
 from ...domain.turn_event import TurnEvent
+from ...domain.project import Project
 from ...ports.coaching_store_port import CoachingStorePort
 from ...ports.project_store_port import ProjectStorePort
 from ...ports.user_repository import UserRepository
@@ -144,12 +145,15 @@ class PlanRunTask:
         if due is None:
             return "nothing_due"
         now = self._clock()
-        asked = (user_id, slug, project.template, project.session.generation, client_day(now, zone, cutoff), due,
-                 project.session.active_from_seq)
-        if await self._queue.held(*asked):
+        day = client_day(now, zone, cutoff)
+
+        async def held(seen: Project) -> bool:
+            return await self._queue.held(user_id, slug, seen.template, seen.session.generation, day, due, seen.session.active_from_seq)
+        if await held(project):
             logger.info("[CoachingPlanRun] %s:%s the map waits: a finished sitting is still to be read", user_id[:8], slug)
             await self._leave(user_id, slug, key, RunState.DONE, due.cause)
-            if not await self._queue.held(*asked):      # read since the look above: the mark still stood, so its ask was refused
+            now_at = await self._projects.get_project(user_id, slug)
+            if now_at is not None and not await held(now_at):   # folded since the look above: the mark still stood, so its ask was refused
                 await self._queue.start(user_id, slug, f"after:{key}", due.cause)
             return {"waits": "a sitting is still to be read"}
         if look < MAX_LOOKS and project.session.owner_turn_in_progress(now, TURN_STALE):

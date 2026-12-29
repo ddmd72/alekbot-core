@@ -8,7 +8,6 @@ covers:
   src/services/coaching/
   src/infrastructure/coaching/
   src/agents/coaching_plan_checker_agent.py
-  src/agents/coaching_talk_reader_agent.py
   src/infrastructure/coaching_one_call.py
   src/composition/coaching_checker_setup.py
 -->
@@ -368,7 +367,8 @@ P12's (below).
 | `src/services/coaching/fold_records.py` | hook 8, `FoldRecordsReader.records`: one read of the programme as for a chat (`state=True`), the summary's strands uncut, every counted fact; a failed read is said in the block, never raised; for a type with a half of the fold also the places to look (`TypeFold.places`), before the counted facts |
 | `src/domain/coaching/extension/fold.py` | what the kernel and a type's half of the fold tell each other: `FoldTalk` (the folded turns, their client days, what each has on record, what of these days quotes a file), `FoldItem`, `FoldResult`, the protocol `TypeFold`; `result_of`, what the coaching tool's answer to one item came to |
 | `src/services/coaching/fold_writes.py` | hook 9, `FoldWriter.write`: each item checked, given to the type's half and counted; `read_talk`, which hook 8 uses too |
-| `src/domain/coaching/talk_read.py`, `src/services/coaching/talk_read_queue.py`, `talk_read_task.py`, `talk_archive.py`, `talk_keeper.py`, `src/composition/talk_read_setup.py` | hook 10 and the reading of a talk after its fold: the mark, the offer, the task `coaching_talk_read`, the day's earlier words, who deletes the kept turns; the wiring: one keeper for the tick and the task, and the task's calls (`TalkCalls`) |
+| `src/services/coaching/talk_pass.py`, `talk_archive.py`, `src/domain/coaching/talk_read.py` | the pass of the fold that goes over its finished sittings (`TalkPass`), the day's earlier words, which turns are a sitting's |
+| `src/services/coaching/unread_sittings.py` | `UnreadSittings.unread`: whether a sitting the programme plan rests on is still to be read |
 | `src/services/coaching/card_count.py` | `count_cards`: the kinds of a type counted off the event loop within `CARD_SECONDS`, each failing alone; shared by hook 1 and hook 8 |
 | `src/services/workspace_service.py` | the `client/` root (`ReadRoot.pages`): `view`, `grep`, `history` for the run's project only; every other command refused `read_only`; `projects/<own slug>/client/…` is read as `client/…` in a project that has the pages, unless a live file of the project stands at that very path |
 
@@ -380,7 +380,7 @@ when the run ends, with the skills the run loaded); `ReadRoot.pages` (`ClientPag
 reads the history before hook 1 for both. Composition: `build_coaching_reads` builds the reader, `with_client_root`
 adds `client/` only when the registry holds a type. `coaching_prompt_parts` builds hook 7 and
 `coaching_fold_records` hook 8, no-ops on the same condition. `coaching_folds` builds the types' halves of the fold
-(`TypeEntry.fold`, for a descriptor with `writes_at_fold`; one without the other writes nothing and is logged) and
+(`TypeEntry.fold`, for a type whose policy has `writes_records` (`domain/project_policy.py`); one without the other writes nothing and is logged) and
 `coaching_fold_writes` hook 9 over them.
 
 **In the cached prompt** (hook 7; `decisions/coaching_texts_read_from_pages.md`): the project block of a programme names
@@ -413,35 +413,28 @@ and every fact of the type's `dues.cards` that holds now, of every kind of run (
   refuses it and the fold is asked again. A fold that fails leaves `state.md` and the conversation as they were.
 - **Length.** The head lines count towards `state_max_chars`; nothing is cut, an answer over it is asked for again.
 
-**A talk read once more** (hook 10, `ReadsTalk` in `extension/fold.py`; `decisions/fold_writes_type_records.md`). A type may have
-the sittings of a folded talk read by a model that has nothing else to do. Between the archive and the cut the host asks
-`TalkReadQueue.talk_leaves`; a talk that holds an unread turn of a sitting the type reads is taken: its turn numbers go into the
-mark `coaching_current/_talk_read`, one task is queued, and the host leaves the turns. A hook
-that fails, or that the host cancels at its limit of time, takes the numbers back, and the turns go with the fold.
+**A talk gone over once more** (`TalkPass`, over `ReadsTalk` in `extension/fold.py`; `decisions/project_fold_passes.md`). A type may have
+the finished sittings of a folded talk read for more than the fold's own answer. It is a pass of the fold (`project_channels/ENGINEERING.md`
+§ 4): it runs after the fold's own writes and before the cut, over the session the provider still has in its cache, on the
+project's own model. How requests are sent, stored, asked again and survived is the runner's; the pass says what is asked and what
+becomes of the answers.
 
-- **The seam.** `reads_sitting`, `requests` (more than one call, made side by side), `items` of each answer, `labels` once the
-  items stand on record. The kernel holds the turns, calls and writes; the items go through `FoldWriter`, so quote, typing and
-  the type's own refusals hold as for the fold. An item on a turn that is not being read is dropped. Learning
-  implements it for its assessment meetings, and with the switch at `lessons` for its lessons. A type that reads more than its programme plan rests on says
-  which sittings the plan waits for (`PlanAwaitsReading`); one that does not has it wait for all. Without a reader (`build_talk_reader`) composition gives the fold no hook 10.
-- **Read once.** `waiting` are the turns taken and not read, `read` those read that may still be stored. A turn the session
-  keeps is read at the first fold that sees it; at the fold it leaves by it stands in `read`.
-- **Nothing is lost by a crash.** A turn goes from `waiting` to `read` in one step and is deleted after it. A mark `running` holds
-  for 30 minutes; a delivery that finds it comes back when that is over. A call without an answer writes nothing of the
-  others, and an item the store failed to take (`FoldWritten.broken`; a rule's refusal is an end) is not lost: the whole reading is made again
-  15 minutes, 1, 4 and 12 hours after the first (`ANSWER_WAITS_S`), five in all, then the turns go unread and the log has an error. Who waits
-  for a reading to be over waits for the mark (`done`, `failed`): it comes in every case, at the latest with the tick below.
+- **The seam.** `reads_sitting`, `requests` (more than one, asked side by side), `check_answer`, `items` of each answer, `labels` once the
+  items stand on record. The items go through `FoldWriter`, so quote, typing and the type's own refusals hold as for the fold.
+  An item on a turn that is not being read is dropped. Learning implements it for its assessment meetings and its lessons. A
+  type that reads more than its programme plan rests on says which sittings the plan waits for (`PlanAwaitsReading`); one that does not has it wait for all.
+- **Read once.** A turn the session keeps past the cut is read at the first fold that sees it. At the next it stands in the talk to be
+  understood by, and carries no quote.
+- **What a failure costs.** A request without an answer costs its own part; an item the store failed to take is logged as an
+  ERROR and lost. Nothing is read a second time, and the fold is cut in every case.
 - **Which turns are a sitting's** (`talk_read.sitting_numbers`): by number, from its opening turn to the one that closed it. Of a meeting
   that two folds cut, the middle holds neither: the count of its messages tells that it went on past the first fold.
-- **Nothing stays.** `coaching_day_tick` looks at every programme's mark, closed, unbound and locked ones too: what has waited
-  47 hours (an hour under the two days a turn may be kept, since the tick is hourly) is given up, what was read and not
-  deleted is deleted.
 - **The day's earlier words** come from the archive when an earlier fold of the day took them: no id, not typed, so they count
-  as said and can carry no quote. An archive lies under the month of its fold, so the task carries when the fold before its own
-  was (`TalkLook.since`), and the months looked in begin 31 days before that. When the archive does not reach back to the day's beginning, `sees_day_before` is false.
-- **The switch** `COACHING_TALK_READ`: unset, `lessons` on Cloud Run and `assessments` elsewhere; `lessons` has Learning's lessons read too
-  (`coaching_learning/ENGINEERING.md`, "Lessons read too"); `off` keeps no talk, and one kept already is deleted unread.
-- Tests: `tests/unit/coaching/test_coaching_talk_read.py`, the host's side `tests/unit/services/test_project_fold_task_writes.py`.
+  as said and can carry no quote. An archive lies under the month of its fold, so the months looked in begin 31 days before the fold
+  before this one (`FoldMoment.since`). When the archive does not reach back to the day's beginning, `sees_day_before` is false.
+- **After the cut** (hook 10, `plan_after_cut`) the plan that waited for the reading is asked for, whatever the reading came to.
+- It is the pass `lesson_marks` of a type's policy (`gardener.passes`); composition builds it in `coaching_engine_setup.coaching_fold_passes`.
+- Tests: `tests/unit/coaching/test_coaching_talk_pass.py`, the runner's `tests/unit/services/test_project_fold_passes.py`.
 
 **What the fold writes** (hook 9; `decisions/fold_writes_type_records.md`, `fold_puts_the_record_right.md`). The fold's answer asks for records of what the
 talk showed and nobody wrote down; code decides, one item at a time (`fold_writes.py`).
@@ -637,7 +630,7 @@ P14's (below).
 | `src/domain/coaching/day_message.py`, `day_message_texts.py` | the composing box (the first declared box whose `compose` gives lines) and the day run's event: the header, then the row in one word, the box's lines and the day lines, a coach-written `what` quoted through `signal_value`; `day_message_of`, the row and the day lines read back from the event; the frame and the write tool's day-run refusal |
 | `src/domain/coaching/summary.py` | `RunKind.DAY_MESSAGE` (`run_kind.py`): the header, the strands (above) and today |
 | `src/domain/coaching_hooks.py` | `COACHING_DAY_RUN_ORIGIN` (`background:coaching_day`), the day run's origin |
-| `src/services/coaching/day_tick_task.py` | `DayTickTask` (`coaching_day_tick`): the hourly fan-out; first, the turns kept to be read (`TalkKeeper.sweep`); the window, the hold, the forward-only claim, one `coaching_day` per programme and day (`docs/07_deployment/SCHEDULERS.md` § Coaching Day) |
+| `src/services/coaching/day_tick_task.py` | `DayTickTask` (`coaching_day_tick`): the hourly fan-out: the window, the hold, the forward-only claim, one `coaching_day` per programme and day (`docs/07_deployment/SCHEDULERS.md` § Coaching Day) |
 | `src/services/coaching/day_task.py` | `DayTask` (`coaching_day`): the claim `claimed → started → sent` (back to `claimed`, 500, when any read or call before `notify` fails or the turn never started; to `released` when something holds the message by now), settle, the read, the mirror, the plan, the count, the run through `notify` |
 | `src/services/coaching/engine_reader.py` | `EngineReader`: the fixed reader, one `read_projection` of every attribute (keyed-open keys left out), the sittings, return marks and contact days within `LOOKBACK_DAYS` (140), the day claims from the last sitting before the day on, the spans, the type facts (a failure: "not computed"), the next line; 44 documents for a small programme (`test_coaching_engine_reader.py` pins it), 283 on the three-year fixture, 563 with two contacts and a claim on every look-back day (`ENGINE_READ_BUDGET`, the same test: 600) |
 | `src/services/coaching/call_reader.py` | where a programme stands when a voice call begins (P16g): `CallReader.read`, the root, one `read_projection` of the attributes a type names and the kernel's own few, the sittings of the box within `LOOKBACK_DAYS`, in a pause too, since a lesson of an earlier day may still owe its call; the coming line with its fields: the pointer's, or the one after it while the last lesson on that one owes nothing but its call; for a unit in progress with no line left, also what the programme plan in force says of it (`SpentUnit`); whether a unit runs (`running`); `part`, one part of the pack copy. A person waits for the call, so it is no `ProgrammeReader` |
@@ -751,21 +744,14 @@ Held: plan_check's due on the agenda (P19, from the computed exit).
 | `src/domain/coaching/unit_end.py` | which attempt and lineage a unit plan in force opens, what a `unit_result` holds, and the misses and the unscored attempts counted over a lineage's attempts |
 | `src/services/coaching/plan_check_queue.py`, `plan_check_task.py` | the write service's `on_check` (one `coaching_plan_check` task per `pending` or `retry` record, after its commit; that of a frame's first plan starts `FIRST_UNIT_WAIT_S` later, so that the unit planned after it in the same turn is there to be read); the `/worker` runner |
 | `src/services/coaching/check_log_read.py` | the read of the check's log, shared by a coach's write and the task |
-| `src/infrastructure/coaching_one_call.py` | the shape of an independent call, shared with the talk reader and Learning's call reader: the execution setting the caller gives and no other model, a JSON schema, two re-asks, and one source of the instruction, a Firestore prompt (assembled whole or no call) or a given text |
+| `src/infrastructure/coaching_one_call.py` | the shape of an independent call, shared with Learning's call reader: the execution setting the caller gives and no other model, a JSON schema, two re-asks, and one source of the instruction, a Firestore prompt (assembled whole or no call) or a given text |
 | `src/agents/coaching_plan_checker_agent.py`, `src/composition/coaching_checker_setup.py` | the check's one model call: no tools, no history; built per check |
 
-- **The talk reader** (`src/agents/coaching_talk_reader_agent.py`, built per call by `make_run_talk_reader` in the same
-  composition module) is the second call of this shape. It takes the language, the lines of the programme's bricks and
-  the numbered talk, and returns `{"bricks": [...]}`; an answer with one malformed entry is refused whole, asked again,
-  then raises `TalkReaderUnavailable`. Its cost is the project's kind `talk_read`. It is no kernel module (its words are
-  a type's). Its prompt is profile `coaching_talk_reader` with two `…_COACHING_TALK_READER` tokens, uploaded before a
-  deploy that calls it. `build_talk_reader` makes it
-  the reading task's `TalkCalls.ask`.
-- **The call reader** is the third (`src/agents/coaching_call_reader_agent.py`, built by `build_call_reader` in the same
+- **The call reader** is the second call of this shape (`src/agents/coaching_call_reader_agent.py`, built by `build_call_reader` in the same
   composition module): it marks a sent call of Learning before its review, takes its instruction and schema from the
   type and costs the project's kind `talk_read` ([coaching_learning](../coaching_learning/ENGINEERING.md), "How a call
   of a course goes"). The same agent reads the bricks of a call of the intake (`build_call_bricks_reader`), with an
-  instruction of its own and the talk reader's schema. What the client and the coach had written that day before a
+  instruction of its own and the schema of the fold's pass (`brick_answer.py`). What the client and the coach had written that day before a
   call comes from `src/services/coaching/day_talk.py`, over the session and the fold archives; a day not seen from its
   beginning raises `DayNotSeen`.
 - **With no registered type** nothing writes a `pending` record, so nothing is enqueued; a task that arrives
@@ -846,25 +832,23 @@ Held: plan_check's due on the agenda (P19, from the computed exit).
   made find the sitting open and their own ask refused, so a run that began in a sitting with a check awaited asks at its end
   too; when nothing came by then, the task reads the records and ends without a model call. Only a chat drops the step: the plan run keeps it
   beside a sitting that code alone opened, which does not hold that run back.
-- **The programme plan waits for a reading** (`talk_read.unread`, "A talk read once more"): it rests on what the last sitting showed, so
-  while a sitting the type reads and has the plan wait for (`plan_awaits`) is unread it is not made. Unread is one of today or yesterday that was opened in the session that
-  goes on, whose opening turn is numbered from that session's first own turn on (a message answered during a fold names the old session
-  and is stored in the new one), or whose opening turn stands in `waiting`. The task then ends with the mark `done` over the need, which is how `before_day` knows
-  it has asked and lets the day's message go; a chat plans nothing, its summary says what the plan waits for (`PLAN_HELD`, or
+- **The programme plan waits for a reading** (`talk_read.unread`, "A talk gone over once more"): it rests on what the last sitting showed, and
+  the fold of its talk reads it. So while a sitting the type reads and has the plan wait for (`plan_awaits`) is unread it is not made. Unread is one of today
+  or yesterday that was opened in the session that goes on, whose opening turn is numbered from that session's first own turn on (a message
+  answered during a fold names the old session and is stored in the new one). The task then ends with the mark `done` over the need, which is
+  how `before_day` knows it has asked and lets the day's message go; a chat plans nothing, its summary says what the plan waits for (`PLAN_HELD`, or
   `PLAN_AHEAD` while a run is under way), its calls that would plan are refused in the same words (`PLAN_AFTER_READING`), and its end
-  asks for no run. A sitting that is open goes on. The end of the reading, good or given up, asks (`TalkKeeper.over`); a reading of sittings no plan waits for asks for none. No other need waits.
+  asks for no run. A sitting that is open goes on. The fold asks once it has cut (`PlanRunQueue.after_fold`), good reading or none, and only where a plan
+  waited for that session. No other need waits.
 
   | What dies | What brings the plan |
   |---|---|
-  | the hook, or the queue refuses the reading | the turns are gone and nothing is unread: the next chat's end, or the day task |
-  | the reading, every try | giving it up asks |
-  | the reading's task is lost | the day task, once the sitting is two days old; the tick gives the reading up at 47 hours and asks too |
+  | the reading, or a part of it | the fold is cut all the same, and asks |
+  | the process, between the cut and the ask, or the queue refuses it | the next chat's end, or the day task |
   | the fold never comes | the day task, once the sitting is two days old |
-  | the process, between a step of the reading's end and its ask | the task delivered again; after a reading given up, the next hourly tick |
-  | the reading's end asks and the queue refuses | the next chat's end, or the day task |
 
-  Off (`COACHING_TALK_READ=off`), nothing is unread. When the store cannot tell, a chat plans and the task is delivered again. Of a
-  sitting a fold cut in two the opening turn decides, so the plan may miss its last messages; what they showed is on record for the unit's.
+  When the store cannot tell, a chat plans and the task is delivered again. A run that finds the plan held looks at the project once more, since the
+  fold may have cut meanwhile. Of a sitting a fold cut in two the opening turn decides, so the plan may miss its last messages; what they showed is on record for the unit's.
   Tests: `tests/unit/coaching/test_coaching_map_waits.py`, `test_coaching_map_waits_races.py`, `test_coaching_plan_waits_for_some.py`.
 - **Known gap:** a check's task that dies between its findings and the ask leaves them to the next chat or the day task.
 

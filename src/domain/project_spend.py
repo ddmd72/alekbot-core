@@ -34,7 +34,7 @@ class ProjectSpendKind(str, Enum):
     FOLD = "fold"            # the fold of the project session
     KEEPALIVE = "keepalive"  # a prompt-cache keep-alive ping
     PLAN_CHECK = "plan_check"    # a coaching programme's plan check (COACHING_PLATFORM_RFC §5.3.6)
-    TALK_READ = "talk_read"      # the reading of a coaching sitting's talk after its fold
+    TALK_READ = "talk_read"      # a coaching sitting's talk, or a call, gone over once more
 
 
 @dataclass(frozen=True)

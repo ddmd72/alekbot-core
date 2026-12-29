@@ -99,7 +99,7 @@ except for their import paths, but for the first group (P16a):
   is `services/coaching_types/learning/fold_writes.py` (`LearningFold`): a phrase goes by
   `WordsLedgerService.learner_record`, dated its message's day and of no block, so it joins no lesson, sheet or call;
   evidence by the run of its message. words.md is read anew for each item, so a fold applied again writes nothing twice.
-  The descriptor says `writes_at_fold`; the half is built by `coaching_setup.learning_fold`, the `fold` of its
+  The type's policy says `writes_records` (`template.yaml`, `gardener`); the half is built by `coaching_setup.learning_fold`, the `fold` of its
   `TypeEntry`. The whole way from a fold's answer to the record is `test_fold_writes_whole_path.py`, and
   `test_fold_text_type_writes.py` holds the table in `FOLD.md` to the kinds and keys the code takes.
 - **What the fold must put right** (`decisions/fold_puts_the_record_right.md`). `fold_gaps.py` counts what is wrong or unfinished
@@ -111,7 +111,7 @@ except for their import paths, but for the first group (P16a):
   the block's text; one that sets a value also needs its attribute in `FOLD_SETS`.
 - **A finished sitting read for its bricks**, the forms and phrase blocks of the pack. The pure half: `talk_list.py` parts the list a
   reader is asked about into calls (in an assessment every half-level, without what is whole in writing; a line brings the earlier mark,
-  words and corner); `talk_answer.py` reads the answer and makes one item of the kind `brick` a quote; `fold_bricks.py` judges
+  words and corner); `talk_brick_texts.py` is what is asked, whole, in one function; `brick_answer.py` is the answer's shape and its strict reader, `talk_answer.py` makes one item of the kind `brick` of each quote; `fold_bricks.py` judges
   it (registered with `fold_writes.py`, and not among `KINDS`, which `FOLD.md` offers the fold); `brick_label.py` sets the label
   by rule from the mark and all answers on record. Its docstring is the table: a right answer never lowers a label. The
   label value `in_part` says right in their own words with a main corner not seen yet, and `check` holds that corner. It is
@@ -122,29 +122,27 @@ except for their import paths, but for the first group (P16a):
   With a lesson open the summary names the corner of what its line or its plan works on (`strands.lesson_forms`), so that a task can call for it. What the judges share is
   `fold_judging.py`. The records count for the cards as any answer does: a brick read as right in writing and missed in
   one call brings `mistake-only-in-the-transcript`, in an assessment too. The path over the store is `test_assessment_read.py`.
-  `LearningFold` joins it to the kernel (`ReadsTalk`; `coaching/ENGINEERING.md`, "A talk read once more"): it reads the sittings of the
-  intake (`TRIAL_LINE`), and with the switch at `lessons` the lessons too (next point), sends each call the same talk (`talk_shown.py`: a message and its answer share the turn's number, what was not
-  typed or is not of the sitting says so, the day's words out of the archive are not shown) and takes the labels from every call's answer. From the
+  `LearningFold` joins it to the kernel (`ReadsTalk`; `coaching/ENGINEERING.md`, "A talk gone over once more"): it reads the sittings of the
+  intake (`TRIAL_LINE`) and the lessons (next point). The session itself is in the model's view, so each request brings an index of the messages that
+  can be quoted, by number (`talk_shown.messages_index`), and with none there is nothing to ask. The labels come from every request's answer. From the
   fold to the labels: `test_assessment_read_whole_path.py`.
-- **Lessons read too** (`COACHING_TALK_READ=lessons`, the default on Cloud Run). Every lesson somebody held is then read after its fold, not one that
+- **Lessons read too.** Every lesson somebody held is read at its fold, not one that
   code alone opened to keep a phrase. Its list is shorter (`talk_list.py`): the half-level writing is placed at and the next, what
   is held below them as `unknown`, `shaky` or `in_part` or has a check that is due, and what has an answer on record in these turns, whatever its level. What was
   missed gets a `next_check` four days after the lesson (`brick_label.CHECK_AFTER`), or the day after a reading that came later; the sitting the words are
   from decides, so a lesson read together with an assessment has it too. A right answer takes away a check that was due, of a known brick as well. The request names the messages that
-  are of a lesson and says that an exercise followed is no evidence for `right` (`talk_shown.of_lessons`); in an assessment it is, so the prompt token does not say it. No plan
+  are of a lesson and says that an exercise followed is no evidence for `right` (`talk_shown.of_lessons`); in an assessment it is, so the general text does not say it. No plan
   waits for a lesson's reading (`plan_awaits`), since what one lesson shows changes no map.
-  **The labels of forms and phrases in writing have one writer then**, the reading, so all who else would write one are told, each where
+  **The labels of forms and phrases in writing have one writer**, the reading, so all who else would write one are told, each where
   it works: the tutor by the line MARKS of the summary, which holds the whole rule, since code prints it only while it is true and the step
   texts know nothing of it (`views.MARKS` in the chat, before and in a sitting alike; `MARKS_PLANNING` in a planning run, which records no answers and may
-  excuse an item; none in a call's review, which is asked for no label); the line is never cut (`SummarySection.kept`). The fold by a paragraph of its block, while a reading follows it.
+  excuse an item; none in a call's review, which is asked for no label); the line is never cut (`SummarySection.kept`). The fold by a paragraph of its block, when a reading follows its writes.
   **What a fold leaves to that reading** is one rule (`fold_gaps.ToRead`, found by `LearningFold._to_read` from the records and the turns): a gap
   of a brick in writing whose answer, or whose lesson, stands on turns the reading gets, when the brick is on its list. Every other gap is named, and as the
   fold's own to fill: of a miss outside a sitting, of a form the lesson worked on that the list has not, of a talk whose reading said nothing of it. A brick missed since the lesson
   before with no label at all is such a gap too, since the tutor writes none. A turn kept from the fold before is taken for one still to be read, so a gap on it may come one fold late.
-  Such a reading puts on record what a learner writes right without ever having worked on it, so the card `long-unseen` then comes only for what a unit's
-  plan names (`answer_cards.planned_unseen`).
-  Composition reads the switch when it builds the type (`coaching_setup._learning_type`, `learning_fold`); with any other value none of
-  this is there. Tests: `test_lesson_read_list_and_dates.py`, `test_writing_has_one_marker.py`, `test_writing_marker_leaves_nobody_out.py`,
+  Such a reading puts on record what a learner writes right without ever having worked on it, so the card `long-unseen` comes only for what a unit's
+  plan names (`answer_cards.long_unseen`). Tests: `test_lesson_read_list_and_dates.py`, `test_writing_has_one_marker.py`, `test_writing_marker_leaves_nobody_out.py`,
   `test_what_is_left_to_the_reading.py`, `test_lesson_read_whole_path.py`.
 - **The end nobody made** (`fold_end.py`; `decisions/homework_written_at_the_close.md`). At a quiet fold the last
   lesson, still open, or over and owing its call without a task or a sheet written at its end, is the first gap,
@@ -451,7 +449,7 @@ the project has a programme; before that a call, its file and its review are wha
   `coach-unit-end`), for its scale alone: the step's decision stays with the coach. A call of the intake is judged as a whole
   in the note of its sample; the can-dos of its task are recorded beside it, for the lessons, and no phrase is kept from it.
 - **A sent call of a course is read whole before its review** (`call_read_task.py`, the `/worker` task
-  `coaching_call_read`; its docstring is the table of every outcome; on unless `COACHING_TALK_READ` is off). One model
+  `coaching_call_read`; its docstring is the table of every outcome). One model
   call, the first try on OpenAI as the type's policy says (below) and a later one on the project's own execution setting
   (`src/agents/coaching_call_reader_agent.py`; its instruction is the domain
   text `call_reading_texts.py`, no Firestore prompt) marks each of the learner's answers: followed Lelik or not, what
@@ -789,7 +787,7 @@ counted ones (`*_by_day-message_for_learning.md`); same section, "The runs a cou
 | `answer_cards.CHECK_FALL` | 0.3 of the points | a check task's fall | `check-came-out-worse` |
 | `answer_cards.WORSE_TONIGHT` | 3 things | right last time and missed today | `check-came-out-worse` |
 | `answer_cards.HELP_WEEKS` | 14 days | between not managed even with help and managed with it | `needs-less-help-than-before` |
-| `answer_cards.UNSEEN` | 42 days | without an answer (while lessons are read once more, of what a unit's plan names) | `long-unseen` |
+| `answer_cards.UNSEEN` | 42 days | without an answer (of what a unit's plan names) | `long-unseen` |
 | `answer_cards.SILENT`, `WRITTEN_DAYS` | 21 days, 3 days | with nothing spoken, and the days with writing in them | `writes-but-does-not-speak` |
 | `course_cards.LESSONS_GO_ON` | 2 lessons in 2 weeks | that lessons go on | `life-goes-quiet` |
 | `course_cards.PARTS_TO_END`, `PARTS_LEFT` | 2 parts, 1 left | a plan's least size, and what may be left | `lesson-ends`; the second, `new-form-begins`, `new-words-begin` |

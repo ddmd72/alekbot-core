@@ -41,13 +41,12 @@ from src.composition.external_task_setup import build_external_task_service, bui
 from src.composition.companion_inbox_setup import build_companion_inbox
 from src.composition.companion_setup import Companions
 from src.services.coaching.programme_reader import ProgrammeReader
-from src.services.coaching.talk_read_task import AskModel
 from src.services.coaching_types.learning.tutor_call_service import TutorCallService
-from src.domain.coaching_hooks import FeedHook, no_fold_writes, no_talk_leaves
+from src.domain.coaching_hooks import FeedHook, no_after_cut, no_fold_writes
 from src.services.coaching_types.learning.course_choice_service import CourseChoiceService
 from src.services.voice_bound_project import VoiceBoundProject
-from src.composition.coaching_checker_setup import build_call_bricks_reader, build_call_reader, build_plan_checker, build_talk_reader
-from src.composition.coaching_engine_setup import CoachingEngine, build_coaching_reads, build_coaching_wiring
+from src.composition.coaching_checker_setup import build_call_bricks_reader, build_call_reader, build_plan_checker
+from src.composition.coaching_engine_setup import CoachingEngine, build_coaching_reads, build_coaching_wiring, coaching_fold_passes, plan_after_cut
 from src.composition.coaching_setup import StoredPacks, coaching_export, coaching_fold_records, coaching_fold_writes, learning_feed, with_client_root
 from src.composition.file_delivery_setup import FileDelivery, build_file_delivery
 from src.composition.geoip_setup import build_geoip
@@ -549,7 +548,6 @@ def _build_worker_handler(db_client: Any, env_config: EnvironmentConfig, *, cont
     (a claim whose attempt died is taken over by the retry; the 1 h TTL is garbage collection and the done-window, not
     the liveness rule). Built after the Slack adapter, whose queued-event entry it takes. The project runners' parts and the coaching checks' calls are built here."""
     user_repo, ensure_agents = identity.user_repo, agents.factory.ensure_agents_for_user
-    talk_reader = build_talk_reader(agents.factory, container.prompt_content_store)
     return WorkerHandler(
         task_claims=FirestoreTaskClaimStore(
             db_client=db_client,
@@ -589,7 +587,7 @@ def _build_worker_handler(db_client: Any, env_config: EnvironmentConfig, *, cont
             account_repo=identity.account_repo, geo_mark_turn=slack_adapter.handle_geo_mark_turn,
             external_tasks=external_tasks, workspace=container.workspace_service,
             memory_inbox=memory.memory_inbox, effective_config=container.config_service.effective_for,
-            project_fold=_project_fold_task(container, projects, agents, basis, reader, coaching, talk_reader),
+            project_fold=_project_fold_task(container, projects, agents, basis, reader, coaching),
             project_store=projects.store, workspace_store=container.workspace_store,
             # One turn per project draft and outcome; 7 days outlive the draft's own life.
             draft_event_marks=FirestoreDedupStore(
@@ -598,25 +596,27 @@ def _build_worker_handler(db_client: Any, env_config: EnvironmentConfig, *, cont
             project_keepalive=build_project_keepalive(projects=projects, factory=agents.factory),
             owner_inbox=owner_inbox, geoip_download=geoip_download, coaching=coaching,
             plan_checker=build_plan_checker(agents.factory, container.skill_file_resolver, container.prompt_content_store),
-            talk_reader=talk_reader, call_reader=build_call_reader(agents.factory, container.prompt_content_store, projects.packages.policy),
+            call_reader=build_call_reader(agents.factory, container.prompt_content_store, projects.packages.policy),
             call_bricks_reader=build_call_bricks_reader(agents.factory, container.prompt_content_store, projects.packages.policy),
             policy_of=projects.packages.policy),
     )
 
 
 def _project_fold_task(container: ServiceContainer, projects: Projects, agents: Agents, basis: ProjectBasis,
-                       reader: ProgrammeReader, engine: Optional[CoachingEngine] = None, talk_reader: Optional[AskModel] = None) -> Optional[ProjectFold]:
-    """The `project_fold` runner's parts, with hook 8 over the graph's programme reader and hook 9 over the engine's write; hook 10 keeps a talk only when `talk_reader` is there to read it; None without a workspace (the task then answers 501)."""
+                       reader: ProgrammeReader, engine: Optional[CoachingEngine] = None) -> Optional[ProjectFold]:
+    """The `project_fold` runner's parts, with hook 8 over the graph's programme reader and hook 9 over the engine's write, by which the pass over the finished sittings writes too; None without a workspace (the task then answers 501)."""
     if container.workspace_service is None or container.workspace_store is None:
         return None
     writing = {"folds": engine.folds} if engine is not None and engine.folds else {}      # none: hook 8 alone, as before
+    writes = coaching_fold_writes(basis.coaching_registry, basis.coaching_store, reader, engine.write, engine.folds, engine.fold_ends) if engine is not None else no_fold_writes
     return build_project_fold(projects=projects, workspace=container.workspace_service,
                               workspace_store=container.workspace_store, factory=agents.factory,
                               texts=container.project_texts, awaiting_answers=container.project_awaiting_answers,
                               records=coaching_fold_records(basis.coaching_registry, basis.coaching_store, reader, **writing),
-                              writes=coaching_fold_writes(basis.coaching_registry, basis.coaching_store, reader, engine.write, engine.folds, engine.fold_ends) if engine is not None else no_fold_writes,
-                              writes_at_fold=frozenset(writing.get("folds", ())),
-                              talk_leaves=engine.talk_reads.talk_leaves if engine is not None and engine.talk_reads is not None and talk_reader is not None else no_talk_leaves,
+                              writes=writes, writes_at_fold=frozenset(writing.get("folds", ())),
+                              passes=partial(coaching_fold_passes, engine, reader, writes) if engine is not None else None,
+                              after_cut=plan_after_cut(engine.registry, engine.plan_runs) if engine is not None else no_after_cut,
+                              prompt_log=container.prompt_content_store,
                               handoff_anew=frozenset(d.package for d in basis.coaching_registry.descriptors()))
 
 

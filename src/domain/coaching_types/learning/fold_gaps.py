@@ -19,8 +19,8 @@ asks anew. At most `GAPS_SHOWN` are named at one fold: the lesson's end, the lab
 A label with such a miss may still be right: whether later answers outweigh it is the fold's to judge, and one written again
 as it was is newer than the miss, so it is asked no more.
 
-**While lessons are read once more** (`Shelf.read_apart`) how a form or a phrase block stands in writing has one writer, the reading
-after the fold (`brick_label.py`), which also makes the verdicts on them. One rule says what is left to it: a gap of one in writing
+**The lessons are gone over once more** by a pass of the fold, so how a form or a phrase block stands in writing has one writer, the reading
+after the fold's own writes (`brick_label.py`), which also makes the verdicts on them. One rule says what is left to it: a gap of one in writing
 whose answer, or whose lesson, stands on turns the reading that follows this very fold gets, when the brick is on that reading's list
 (`ToRead`). Every other is named as ever: one missed outside a sitting, one the lesson worked on that the list has not, one of a talk
 whose reading came to nothing or left it out. Since the tutor writes no such label either, one missed that has none at all is a
@@ -39,8 +39,7 @@ Public interface:
     GAPS_SHOWN, MISTAKE_GAP, LABEL_GAP, ANSWER_GAP
     ToRead(bricks, records, lessons)             what the reading after this fold gets: the ids of the bricks on its list, of the
                                                  records on its turns and of the lessons among them; none: nothing is read
-    Shelf(labels, answers, read_apart=False, to_read=ToRead())     the values the gaps are counted against, all in force; `read_apart`
-                                                 and `to_read`: see above
+    Shelf(labels, answers, to_read=ToRead())     the values the gaps are counted against, all in force; `to_read`: see above
     Lack(gap, key, said)                         one gap: what the kernel counts, where a reason for leaving it is kept, its line
     lacks(talk, things, shelf) -> tuple of Lack
     failed(e) -> bool                            whether an answer is a miss
@@ -141,12 +140,10 @@ class ToRead:
 
 @dataclass(frozen=True)
 class Shelf:
-    """The labels of every item, and the reasons for which gaps were left (`GAP_ANSWER`), in force. `read_apart`: lessons are read
-    once more, so the labels of forms and phrase blocks in writing have a writer of their own (module docstring), where the course's pack has any."""
+    """The labels of every item, and the reasons for which gaps were left (`GAP_ANSWER`), in force."""
 
     labels: Tuple[ValueRecord, ...] = ()
     answers: Tuple[ValueRecord, ...] = ()
-    read_apart: bool = False
     to_read: ToRead = ToRead()
 
     def label(self, key: str) -> Optional[ValueRecord]:
@@ -235,9 +232,7 @@ def _is_read(shelf: Shelf, key: str, misses: Iterable[EvidenceRecord]) -> bool:
 
 
 def _unlabelled(talk: FoldTalk, things: CourseThings, shelf: Shelf) -> List[Lack]:
-    """The bricks missed in writing since the lesson before this talk with no label: the tutor writes none while lessons are read."""
-    if not shelf.read_apart:
-        return []
+    """The bricks missed in writing since the lesson before this talk with no label: the tutor writes none."""
     of, days = LabelOf(things), {*talk.days.values(), *(lesson.performed_on for lesson in _lessons(talk))}
     late = [e for e in talk.evidence if failed(e) and e.envelope.on in days]
     held = {str(v.key) for v in shelf.labels if v.fields.get("value") or v.fields.get("excused")}
@@ -342,7 +337,7 @@ def amend_text(talk: FoldTalk, things: CourseThings, shelf: Shelf) -> str:
     every = _every(talk, things, shelf)
     shown = every[:GAPS_SHOWN]
     more = _MORE.format(count=len(every) - len(shown)) if len(every) > len(shown) else ""
-    kinds, writing = {lack.gap.kind for lack in shown}, _in_writing(talk, things) if shelf.read_apart else set()
+    kinds, writing = {lack.gap.kind for lack in shown}, _in_writing(talk, things)
     yours = any(lack.gap.id in writing or f"{lack.gap.about}:{SKILL}" in writing for lack in shown)
     gaps = [_GAPS.format(count=len(shown), more=more) + (_BOTH if kinds >= {MISTAKE_GAP, ANSWER_GAP} else "")
             + (_YOURS if yours else ""), *(f"{n}. {lack.said}" for n, lack in enumerate(shown, start=1))]

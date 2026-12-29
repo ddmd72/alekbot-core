@@ -155,7 +155,7 @@ class BothProvidersUnavailableError(LLMError):
 
 
 class TalkReaderUnavailable(RuntimeError):
-    """The reading of a coaching sitting's talk gave no answer to use: its prompt, its model or its answer."""
+    """The reading of a call with the voice partner gave no answer to use: its prompt, its model or its answer."""
 
 
 class TranscriptLockedError(LLMError):

@@ -7,7 +7,8 @@ User guide: none — the guide does not say which model does a project's backgro
 **Scope:** `src/domain/project_policy.py`, `src/domain/project_composition.py` (`TypePack.policy`),
 `src/domain/project_packages.py` (`ProjectPackages.policy`), `src/skills/projects/types/learning/template.yaml`; asked by
 `src/services/coaching_types/learning/tutor_call_review_task.py`, `src/composition/coaching_checker_setup.py`,
-`src/services/coaching/plan_check_task.py`
+`src/services/coaching/plan_check_task.py`, `src/composition/project_fold_setup.py`, `src/services/project_fold_passes.py`,
+`src/composition/coaching_setup.py` (`_registration`)
 Engineering map: `docs/05_building_blocks/project_channels/ENGINEERING.md` § 6 ("A type's policy")
 
 ## Context
@@ -28,8 +29,12 @@ place what a type runs on what, and every next choice would have added an except
   is not named: it stays on the project's model (owner's decision).
 - **Chat turns and the fold are no works of the policy.** They read the project's one cached prefix, which another model
   cannot read.
+- **The second rule is what the fold does beside its files** (`gardener`; owner's decision, `project_fold_passes.md`): `passes`, the ordered
+  names of what else the session is read for, and `writes_records`, whether the fold writes to the type's records. It took over
+  the descriptor's flag `writes_at_fold`. Which values a fold may set stays in the descriptor (`fold_sets`): that is the type's vocabulary.
+  Never policy: the files are saved before the cut, a failed pass never holds the cut, all of it runs on the project's own model.
 - **A policy that does not parse stops the start**, as any other error of a template: an unknown work, key, tier or
-  effort, a provider that is no name.
+  effort, a provider that is no name. So does a pass the program does not have.
 
 ## Why in the type's file
 

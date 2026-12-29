@@ -13,9 +13,8 @@ What it keeps and asks of the call in the course's record goes through the engin
 (`tutor_call_record`); a review that failed queues its next try through the task dispatch (`review_again`).
 
 A course's call is read whole before its review (`CallReadTask`, the worker's `coaching_call_read`): `_read_first` queues that
-reading at the send while `COACHING_TALK_READ` is on. The runner stands also with nothing to read a call, so that a reading
-queued before a switch went off still ends with the review queued. What both runners are built with is one bundle
-(`build_course_calls`). What a call shows of each form and phrase (`CallBricks`) stands on the engine's half of the fold, the
+reading at the send. The runner stands also with nothing to read a call: it then ends with the review queued. What both
+runners are built with is one bundle (`build_course_calls`). What a call shows of each form and phrase (`CallBricks`) stands on the engine's half of the fold, the
 programme reader and the archives of the project's folds (`build_call_bricks`)."""
 import time
 from functools import partial
@@ -27,7 +26,6 @@ from ..domain.coaching_types.learning.lesson_sheet import CallsOf
 from ..domain.local_time import local_date
 from ..domain.project_template import ProjectType
 from ..infrastructure.notification_sla import dispatch_deadline_s
-from ..infrastructure.project_flags import talk_read_enabled
 from ..ports.alert_sink import AlertSinkPort
 from ..ports.ephemeral_store import EphemeralStore
 from ..ports.owner_inbox_repository import OwnerInboxRepository
@@ -114,7 +112,7 @@ def _read_first(coaching: Optional[CoachingEngine], queue: TaskQueue) -> Optiona
         return None
 
     async def read_first(user_id: str, slug: str, path: str) -> bool:
-        if not talk_read_enabled() or await cutoff(user_id, slug) is None:
+        if await cutoff(user_id, slug) is None:
             return False
         await queue_call_read(queue, user_id, slug, path)
         return True
@@ -152,7 +150,7 @@ def build_course_calls(coaching: Optional[CoachingEngine], dispatch: Optional[Ta
     raises, and the reading, which nothing sends then, answers that nothing was queued."""
 
     async def recount(call: SentCall) -> int:
-        return await bricks.recount(call) if bricks is not None and talk_read_enabled() else 0
+        return await bricks.recount(call) if bricks is not None else 0
 
     async def no_language(user_id: str, slug: str) -> str:
         return ""
@@ -162,7 +160,7 @@ def build_course_calls(coaching: Optional[CoachingEngine], dispatch: Optional[Ta
 
     language = learning_call_language(coaching.registry, coaching.store) if coaching is not None else no_language
     return CourseCalls(
-        CallReads(ask, language, talk_read_enabled, bricks), tutor_review_cutoff(coaching), tutor_call_record(coaching),
+        CallReads(ask, language, bricks), tutor_review_cutoff(coaching), tutor_call_record(coaching),
         partial(queue_review, dispatch, dispatch_deadline_s(CALL_REVIEW_KIND)) if dispatch is not None else nowhere,
         partial(queue_call_read, dispatch) if dispatch is not None else nowhere, review_again(dispatch),
         recount if bricks is not None else None)

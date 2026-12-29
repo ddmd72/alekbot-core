@@ -120,7 +120,6 @@ from ..infrastructure.coaching_types.learning.learner_tool import (
     spoken_learning_turn,
     tutor_bind,
 )
-from ..infrastructure.project_flags import lessons_read_enabled
 from ..ports.coaching_store_port import CoachingStorePort
 from ..ports.project_store_port import ProjectStorePort
 from ..ports.user_repository import UserRepository
@@ -187,7 +186,7 @@ class TypeEntry:
     exact model its projects run on while they are on that setting's provider and tier (None: the tier's own), asked at
     every run (`type_model`).
     `fold` is the type's half of the fold, called once per process with the same ports and the type's descriptor, for a
-    type whose descriptor says `writes_at_fold` (None, and a factory that answers None: nothing is written)."""
+    type whose policy says `writes_records` (None, and a factory that answers None: nothing is written)."""
 
     package: str
     descriptor: Callable[[TypeData], TypeDescriptor]
@@ -229,12 +228,6 @@ def _shelf(records: CoachingStorePort) -> ReadShelf:
     return read
 
 
-def _learning_type(data: TypeData) -> TypeDescriptor:
-    """Learning's descriptor, with what this process does with a finished lesson (`COACHING_TALK_READ`): while lessons are read
-    once more, its summary says who counts the marks of writing, and one card asks less."""
-    return learning_descriptor(data, lessons_read=lessons_read_enabled())
-
-
 def learning_fold(deps: ServicesDeps, descriptor: TypeDescriptor) -> Optional[TypeFold]:
     """Learning's half of the fold (RFC §5.7, hooks 8 and 9), the `fold` factory its `TypeEntry` names: over
     `learner_record`'s service, the words ledger, what the packs teach, the typical mistakes' page and the labels; None
@@ -245,7 +238,7 @@ def learning_fold(deps: ServicesDeps, descriptor: TypeDescriptor) -> Optional[Ty
     services = deps.services.get(ProjectType.LEARNING.value) or learning_services(deps)
     return LearningFold(words.learner_record, services.ledger, _course_things(descriptor),
                         _mistakes_text(deps.records, descriptor) if deps.records is not None else None,
-                        _shelf(deps.records) if deps.records is not None else None, lessons_read_enabled())
+                        _shelf(deps.records) if deps.records is not None else None)
 
 
 # What a new Learning project starts on (owner decision): Claude at
@@ -263,7 +256,7 @@ def learning_model() -> str:
 
 # The coaching types composition registers.
 COACHING_TYPES: Tuple[TypeEntry, ...] = (
-    TypeEntry(ProjectType.LEARNING.value, _learning_type, learning_services, LEARNING_EXECUTION,
+    TypeEntry(ProjectType.LEARNING.value, learning_descriptor, learning_services, LEARNING_EXECUTION,
               model=learning_model, fold=learning_fold),)
 
 
@@ -321,7 +314,8 @@ def _registration(entry: TypeEntry, packages: ProjectPackages, assets: TypeAsset
                   packs: Optional[StoredPacks] = None) -> TypeRegistration:
     """One entry's descriptor, built from its package's data; text that does not parse refuses startup, by type."""
     try:
-        return TypeRegistration(entry.descriptor(_type_data(packages, entry.package, packs)), assets)
+        return TypeRegistration(entry.descriptor(_type_data(packages, entry.package, packs)), assets,
+                                packages.policy(entry.package).gardener.writes_records)
     except ValueError as e:
         _refuse_startup([f"{entry.package}: {e}"])
 
@@ -478,13 +472,13 @@ def coaching_fold_records(registry: CoachingRegistry, store: CoachingStorePort,
 
 def coaching_folds(registry: CoachingRegistry, deps: ServicesDeps,
                    types: Optional[Sequence[TypeEntry]] = None) -> Mapping[str, TypeFold]:
-    """The half of each registered type that writes its records at the fold (`TypeDescriptor.writes_at_fold`), by package
+    """The half of each registered type that writes its records at the fold (`writes_records` of its policy), by package
     id, over `types` (default `COACHING_TYPES`): one instance per process. A type that says so and brings no half, or the
     other way round, writes nothing and is logged."""
     halves = {entry.package: entry.fold for entry in (COACHING_TYPES if types is None else types) if entry.fold is not None}
     said = registry.writes_at_fold()
     for package in sorted(said ^ halves.keys()):
-        logger.warning("[Coaching] %s writes nothing at the fold: its descriptor and its entry do not agree", package)
+        logger.warning("[Coaching] %s writes nothing at the fold: its policy and its entry do not agree", package)
     built = {package: build(deps, registry.entry(package).descriptor) for package, build in halves.items() if package in said}
     return {package: half for package, half in built.items() if half is not None}
 

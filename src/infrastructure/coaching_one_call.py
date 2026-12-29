@@ -1,7 +1,7 @@
 """
 The one model call of a coaching programme's independent reader: a text code assembled, asked on the project's own
 execution setting, answered by one JSON object that is read strictly. Shared by the plan checker
-(`agents/coaching_plan_checker_agent.py`), the talk reader (`agents/coaching_talk_reader_agent.py`) and the call reader
+(`agents/coaching_plan_checker_agent.py`) and the call reader
 (`agents/coaching_call_reader_agent.py`), which are each a `BaseAgent` of their own and hand their `_call_llm` to it.
 
 Two public names on purpose: the call and the failure it raises.

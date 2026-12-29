@@ -40,6 +40,8 @@ Public interface:
     render_state_body(live_state, slug, nonce) -> str
     render_fold_message(instruction, blocks, key) -> str
     render_fold_correction(fault, problems, key, nonce) -> str
+    render_pass_message(text, key) -> str              the same message for a pass of the fold (`project_fold_pass`)
+    render_pass_correction(problem, key, nonce) -> str
     violation_codes(violations) -> str
     cached_input_share(usage) -> Optional[float]
 """
@@ -211,6 +213,33 @@ def render_fold_correction(fault: FoldAnswerFault, problems: Sequence[str], key:
                                     ref=_PROBLEMS_REF, label=_PROBLEMS_LABEL))
     parts.append(_CORRECTION_CLOSING[fault])
     return wrap_system("\n\n".join(parts), key)
+
+
+# How the answer of a pass travels, said once for every pass: the frame's schema and tools are the turn's (module docstring).
+_PASS_OPENING = (
+    "This message comes from the system, not from the owner, and nobody will read your answer as a reply. The session above has "
+    "stopped for now. Before it is put away, code has you go over it once more for one thing, which the text below sets out; "
+    "the project's files, its log and what the next session needs are taken care of apart from this, so leave them out.")
+_PASS_ANSWER = (
+    "Answer through the same response format as every turn: full_response holds the JSON object asked for above as JSON text, "
+    "first character '{', last character '}', with no code fence and no words around it. Code takes the object from there and "
+    "from nowhere else. Call no working tool: none is run now.")
+_PASS_CORRECTION = (
+    "This note answers your latest reply to the request above. Code could not use that reply, so nothing of it was kept. What the "
+    "reader reported is in this note's data block below. Reply again with the whole JSON object the request asks for, in the "
+    "response format it asks for. Code reads only this new reply, nothing of the earlier ones, so give every entry again: "
+    "corrected where the report points, and the rest as you meant it.")
+
+
+def render_pass_message(text: str, key: str) -> str:
+    """The final message of a pass's request (`project_fold_pass`): `text`, between what holds for every pass."""
+    return wrap_system("\n\n".join((_PASS_OPENING, text.strip(), _PASS_ANSWER)), key)
+
+
+def render_pass_correction(problem: str, key: str, nonce: str) -> str:
+    """The user message that asks for a pass's rejected answer again; `problem` may quote it, so it is data."""
+    return wrap_system("\n\n".join((_PASS_CORRECTION, wrap_untrusted(
+        " ".join(problem.split()), nonce=nonce, store="workspace", ref=_PROBLEMS_REF, label=_PROBLEMS_LABEL))), key)
 
 
 def violation_codes(violations: Sequence[FoldViolation]) -> str:

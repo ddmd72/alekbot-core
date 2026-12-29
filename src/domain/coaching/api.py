@@ -14,7 +14,7 @@ from .descriptor import TypeDescriptor, ValueRule
 from .extension.boxes import (NEXT_LINE_FIELD, Answer, Box, KnownMark, LineRule, NamedThings, NamelessLine, Opener, OpenPoints,
                               SittingEvidence, SittingRule, SittingView, Verdict)
 from .extension.dues import CardKind, CardsFound, DueKind, DueLine, DuesSpec, RankedCard
-from .extension.fold import FoldItem, FoldResult, FoldTalk, FoldTurn, FoldWrite, Gap, TalkReading, TalkRequest, TypeFold, result_of
+from .extension.fold import FoldItem, FoldResult, FoldTalk, FoldTurn, FoldWrite, Gap, PassRequest, TalkReading, TypeFold, result_of
 from .extension.pack import PackContent, PackRecords, PackSpec, PlanCount
 from .extension.services import ProgrammeRef, TypeServices
 from .extension.steps import (ChecklistItem, ChecklistKind, ClientWait, ExitWrite, Held, Milestone, Rests, StepsSpec, StepUse,
@@ -57,11 +57,11 @@ __all__ = [
     "Facts", "FeedRender", "FieldKind", "FieldSpec", "Flag", "FoldItem", "FoldResult", "FoldTalk", "FoldTurn", "FoldWrite", "Gap", "Held", "KeptState", "KeptText", "KeyKind", "KnownMark", "LINE_STATE_MAX", "LOOKBACK_DAYS", "Layer", "LineRule", "MAX_EVIDENCE_NOTE",
     "MergeRule", "Milestone",
     "NEXT_LINE_FIELD", "NamedThings", "NamelessLine", "OpenPoints", "Opener", "Origin", "Outcome", "PACK_COPY_AT_FRAME", "PACK_COPY_AT_START", "PACK_VERSION",
-    "PackContent", "PackPassport", "PackRecords", "PackSpec", "Page", "PageExtra", "PageRead", "PageSource", "PartStands", "PlanCount", "PlanFields", "PlanPart", "PlanRecord", "Planned", "Practice", "ProgrammeRef", "Rests",
+    "PackContent", "PackPassport", "PackRecords", "PackSpec", "Page", "PageExtra", "PageRead", "PageSource", "PartStands", "PassRequest", "PlanCount", "PlanFields", "PlanPart", "PlanRecord", "Planned", "Practice", "ProgrammeRef", "Rests",
     "RAN", "RAN_FIELD", "RECENT_DAYS", "RankedCard", "RunKind", "STOPPED", "STOPPED_FIELD", "STOPPED_WORDS_FIELD", "SittingAnswer", "SittingEvidence",
     "SittingInterface", "SittingLine", "SittingPlan", "SittingRecord", "SittingRule", "SittingStanding", "SittingView", "Standing", "StandingScheme",
     "StateView", "StepUse", "StepsSpec", "StoredPack",
-    "SummarySection", "TRIAL_LINE", "TalkReading", "TalkRequest", "TypeData", "TypeDescriptor", "TypeFact", "TypeFactKind", "TypeFacts", "TypeFold",
+    "SummarySection", "TRIAL_LINE", "TalkReading", "TypeData", "TypeDescriptor", "TypeFact", "TypeFactKind", "TypeFacts", "TypeFold",
     "TypeServices", "TypeStep", "TypeStepKind", "ValueRecord", "ValueRule", "Verdict", "Views", "Vocabulary", "WriteAnswer",
     "agreed_days", "agreed_on", "covers", "find_quote", "missing_things", "modality_refusals", "nameable", "owes", "owes_alone", "page_lines", "parse_vocabulary", "plan_schema", "result_of", "same_line", "silence", "sitting_numbers", "span_end", "type_page", "with_line_rule",
 ]

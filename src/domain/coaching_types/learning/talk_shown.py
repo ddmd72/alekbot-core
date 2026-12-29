@@ -1,26 +1,23 @@
-"""A finished sitting's talk as its reader sees it (COACHING_PLATFORM_RFC §5.7; `docs/05_building_blocks/coaching_learning/ENGINEERING.md`).
-Pure.
+"""What the pass over a finished sitting is told of its messages (COACHING_PLATFORM_RFC §5.7;
+`docs/05_building_blocks/coaching_learning/ENGINEERING.md`). Pure.
 
-Each message stands under its number and who said it. A message and the answer to it are one turn and share the number, so a quote's
-`m` is a `FoldTurn.number` as it is. Beside "learner" stands what forbids a quote: that the words were not typed, and that they are not of
-this sitting. The writer checks both again (`services/coaching/`); said here, the model does not spend its two quotes on them. The day's
-earlier words out of the archive (a turn with no id) are not shown: they are for the code that asks what was read before.
+The model has the talk before it and not the numbers code knows its messages by, so each one it may quote is named by its number,
+which is `FoldTurn.number` as it is, and its first words. Those the writer would refuse a quote of (`services/coaching/`) are not named:
+the ones not typed, the ones of no sitting under reading, and the day's earlier words out of the archive.
 
-What a lesson's messages do not prove is said beside the talk (`of_lessons`), by code and not in the reader's standing prompt: in an
+What a lesson's messages do not prove is said beside them (`of_lessons`), by code and not in the standing text: in an
 assessment a gap or a choice is a task whose answer is wanted evidence, and one reading may hold both.
 
 Public interface:
-    talk_text(talk, reading) -> str
+    messages_index(talk, reading) -> str          a line a message, `number · "its first words"`; "" when none can be quoted
     of_lessons(numbers) -> str                    `numbers`: the turns that are a lesson's; "" for none
 """
 from __future__ import annotations
 
 from typing import Collection, List
 
+from ...code_signal import signal_value
 from ...coaching.api import FoldTalk, TalkReading
-
-NOT_TYPED, NOT_OF_IT = "not typed", "not of this sitting"
-
 
 _OF_LESSONS = (
     "# What is of a lesson\nThe learner's messages {which} were written in a lesson. There much is said right after the form was "
@@ -39,15 +36,6 @@ def of_lessons(numbers: Collection[int]) -> str:
     return _OF_LESSONS.format(which=which) if runs else ""
 
 
-def talk_text(talk: FoldTalk, reading: TalkReading) -> str:
-    said = []
-    for turn in talk.turns:
-        if not turn.id:
-            continue
-        outside = turn.number not in reading.numbers
-        if turn.words.strip():
-            marks = [NOT_TYPED] * (not turn.typed) + [NOT_OF_IT] * outside
-            said.append(f"[{turn.number}] learner{f' ({', '.join(marks)})' if marks else ''}:\n{turn.words.strip()}")
-        if turn.answer.strip():
-            said.append(f"[{turn.number}] tutor{f' ({NOT_OF_IT})' if outside else ''}:\n{turn.answer.strip()}")
-    return "\n\n".join(said)
+def messages_index(talk: FoldTalk, reading: TalkReading) -> str:
+    return "\n".join(f"{turn.number} · {signal_value(turn.words)}" for turn in talk.turns
+                     if turn.number in reading.numbers and turn.typed and turn.words.strip())

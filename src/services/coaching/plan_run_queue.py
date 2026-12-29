@@ -6,7 +6,7 @@ per trigger; whether anything is planned is decided by the records the task read
 |---|---|
 | a chat or another run of the programme (`KernelRunHooks`) | at its end, when a plan was due at its start and no run was under way, or it wrote `bound_for` or a `replan_trigger` |
 | the plan check (`PlanCheckTask`) | it has written its findings |
-| a finished sitting read, or given up (`TalkKeeper.over`) | at its end: the programme plan waited for it |
+| the fold (`plan_after_cut`, `composition/coaching_engine_setup.py`) | after its cut, when a sitting of the folded talk was one the programme plan waited for |
 | the day task (`before_day`) | the net for what the others lost: it asks before the day's message is made, which then waits for the plan |
 
 `start` queues nothing while the client has a sitting open (the run that ends it asks again), while a run is under way
@@ -15,10 +15,10 @@ triggers at once make one task, and takes it back when the queue refuses. A trig
 mark queues again: a process that died between the two left no task, and if it did, the task's name keeps it single. It never raises: a plan nobody asked for is
 asked for by the next trigger, and the run that asks goes on.
 
-**The programme plan rests on what a finished sitting showed** (`held`): while one is still to be read (`unread`,
-`TalkReadQueue.unread`), it is not made, neither by the run nor by a chat. The end of the reading asks again. A sitting is
-waited for on its own day and the next, so whatever becomes of the reading, the next trigger after that makes the plan. Every
-other plan is made at once.
+**The programme plan rests on what a finished sitting showed** (`held`): while one is still to be read (`UnreadSittings`), which the
+fold of its talk does, it is not made, neither by the run nor by a chat. The fold asks again once it has cut (`after_fold`), whatever
+its reading came to. A sitting is waited for on its own day and the next, so where no fold comes the next trigger after that makes the
+plan. Every other plan is made at once.
 
 Public interface:
     PLAN_RUN_TASK, PLAN_WAIT_S, LOOK_WAIT_S, run_dedup_key(user_id, slug, key, look)
@@ -26,6 +26,7 @@ Public interface:
     PlanRunQueue(dispatch, store, deadline_seconds, clock, unread)              `unread` None: nothing is read
     start(user_id, slug, key, cause="", delay_seconds=PLAN_WAIT_S) -> bool      whether a task was queued
     held(user_id, slug, package, generation, day, due, begins=0) -> bool        whether `due` waits for a reading; a failed read raises
+    after_fold(user_id, slug, package, generation, day, begins) -> bool         the plan that waited for the talk of `generation`, now cut
     look_again(user_id, slug, key, look)                                        raises when the queue refuses
     before_day(user_id, slug, facts, descriptor) -> bool                        whether the day's message waits for a run
 """
@@ -102,6 +103,12 @@ class PlanRunQueue:
                    begins: int = 0) -> bool:
         return (due.need is PlanNeed.MAP and self._unread is not None
                 and await self._unread(user_id, slug, package, generation, day, begins))
+
+    async def after_fold(self, user_id: str, slug: str, package: str, generation: int, day: date, begins: int = 0) -> bool:
+        """Only where one waited: a trigger with no cause would have a need whose runs failed planned for anew at every fold. A failed read raises."""
+        if self._unread is None or not await self._unread(user_id, slug, package, generation, day, begins):
+            return False
+        return await self.start(user_id, slug, f"fold:{generation}")
 
     async def look_again(self, user_id: str, slug: str, key: str, look: int) -> None:
         """The task's next look, while the client is in the talk; the mark counts from now."""

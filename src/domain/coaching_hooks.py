@@ -17,7 +17,7 @@ so a host service built without the kernel behaves as it always has.
 | 7 | `prompt_parts(user_id, project)` (`PromptPartsHook`) | `ProjectPromptService.load`, when a generation's project block is built, never on a turn that finds it built | `PromptParts` |
 | 8 | `fold_records(user_id, project, moment)` (`FoldRecordsHook`) | `ProjectFoldTask`, before the fold's one call | `FoldRecords` |
 | 9 | `fold_writes(user_id, project, moment, writes)` (`FoldWritesHook`) | `ProjectFoldTask`, once the fold's files landed and before the archive and the cut, for a type that writes its records at the fold | `FoldWritten` |
-| 10 | `talk_leaves(user_id, project, moment, numbers)` (`TalkLeavesHook`) | `ProjectFoldTask`, between the archive and the cut, for the same types | whether the type keeps the turns that leave |
+| 10 | `after_cut(user_id, project, moment)` (`AfterCutHook`) | `ProjectFoldTask`, once the session is cut, with the project as it was before; not for a delivery that dies in between | none |
 
 Hooks 1 and 2 ride Smart as one `ProjectRunHooks` pair (RFC §5.7: Smart's former `tutor_binding` parameter, one for
 one). Until the kernel lands (P9 on), composition injects the type's own parts (Learning's, `coaching_setup`) or the
@@ -57,11 +57,10 @@ Public interface:
     FoldWrite(place, turn, kind, quote, why, fields)
                                                   one record the fold's answer asks for (an item of `type_writes`)
     FoldWritten(written, already, refused)        hook 9's answer: how many items came to what
-    TalkLeavesHook                                hook 10: whether the type keeps the turns that leave, to read them
     ToolHandler, RecordWrite, RecordBinding, SerialBinding, RunStartHook, ProjectToolsHook, ReadRootsHook, ReminderFireHook,
-    LifecycleHook, FeedHook, PromptPartsHook, FoldRecordsHook, FoldWritesHook      the signatures
+    LifecycleHook, FeedHook, PromptPartsHook, FoldRecordsHook, FoldWritesHook, AfterCutHook      the signatures
     no_run_start, no_project_tools, no_read_roots, run_every_reminder, no_lifecycle, no_feed, no_prompt_parts, no_fold_records,
-    no_fold_writes, no_talk_leaves                the no-op defaults
+    no_fold_writes, no_after_cut                the no-op defaults
     with_read_root(roots, root) -> ReadRootsHook  `roots` with `root` served first, in place of one of its folder
 """
 from __future__ import annotations
@@ -453,10 +452,8 @@ FoldRecordsHook = Callable[[str, Project, FoldMoment], Awaitable[FoldRecords]]
 FoldWritesHook = Callable[[str, Project, FoldMoment, Tuple[FoldWrite, ...]], Awaitable[FoldWritten]]
 
 
-# (user id, the project's record, the fold with every folded turn, the numbers of those that leave the session) -> True: the
-# type keeps them and deletes them itself once it has read them; False: the host deletes them. Asked before the cut, so the
-# same fold may ask again; one that raises, or takes too long, is a False
-TalkLeavesHook = Callable[[str, Project, FoldMoment, Tuple[int, ...]], Awaitable[bool]]
+# (user id, the project's record as it was before the cut, the fold); one that raises is logged
+AfterCutHook = Callable[[str, Project, FoldMoment], Awaitable[None]]
 
 
 async def no_lifecycle(event: LifecycleEvent, project: Project) -> Optional[LifecycleRefusal]:
@@ -497,9 +494,8 @@ async def no_fold_writes(user_id: str, project: Project, moment: FoldMoment,
     return FoldWritten()
 
 
-async def no_talk_leaves(user_id: str, project: Project, moment: FoldMoment, numbers: Tuple[int, ...]) -> bool:
-    """Hook 10 without the kernel: the turns that leave are deleted."""
-    return False
+async def no_after_cut(user_id: str, project: Project, moment: FoldMoment) -> None:
+    """Hook 10 without the kernel: nothing waited for the cut."""
 
 
 def no_read_roots() -> Tuple[ReadRoot, ...]:

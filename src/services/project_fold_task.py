@@ -4,7 +4,8 @@ Public interface:
     ProjectFoldTask(store, files, packages, run_fold, user_repo, notifications, agent_budget_s, side, ..., alert_sink)
         __call__(payload, headers) -> (body, status)        # a WorkerTask
     FoldAgentUnavailable                                    # raised by `run_fold` when no fold agent can be built
-    FoldSideServices(texts, awaiting_answers, records, handoff_anew, hints_stay, writes, writes_at_fold, writes_on)      # the optional services beside the files a fold reads or reaches
+    FoldSideServices(texts, awaiting_answers, records, handoff_anew, hints_stay, writes, writes_at_fold, writes_on,
+                     passes, after_cut)      # the optional services beside the files a fold reads or reaches
     RunFold = (user_id, account_id, slug, seqs, blocks, live_state, check) -> AgentResponse
 
 What a fold does. The session's turns since the last fold are condensed into the project's files — a new `state.md`,
@@ -18,8 +19,8 @@ idle fold superseded by a later owner turn (`superseded`) -> the template (`fail
 generation is re-applied without a call -> the session (`empty` with no new turn) -> the inputs and the registry
 baseline (`failed` + owner notice without one) -> the one call, budget-guarded (`stale_frame`, `failed`, or 503 while
 deliveries remain) -> the checks (`failed` when any fails) -> the size pre-check (`failed` + notice) -> the answer stored
-as the pending fold -> the writes -> the archive -> the cut with the registry baseline -> the folded turns deleted and
-the warnings told to the owner (`folded`).
+as the pending fold -> the writes -> the passes -> the archive -> the cut with the registry baseline -> the folded turns
+deleted and the warnings told to the owner (`folded`).
 
 The heavy call is asked again only from the cache (decisions/project_fold_cached_retry.md). The fold call re-reads the
 whole session on the session's model. The task gives the agent its checks (`check`: `apply_fold` over the inputs it
@@ -111,10 +112,13 @@ changes nothing of what is stored; the request then says that the fold is asked 
 fold end what the owner's silence left open, so both hooks are told whether the fold came of that silence
 (`FoldMoment.quiet`); hook 9 is told it anew, from the project's record, right before the items. In every other project the items are dropped before the answer is stored.
 
-Who deletes the folded turns. This task, after the cut. A type that writes at the fold may keep them instead, to read the talk
-once more when the fold is over (hook 10, `talk_leaves`): it is asked between the archive and the cut, since a fold delivered
-again after the cut answers `stale` and could not ask any more, and is told every folded turn and the numbers that leave. It
-answers within `TALK_LEAVES_TIMEOUT_S`; a hook that raises or is late keeps nothing. The reading itself is no part of the fold.
+The passes. A folded session may be read for more than the fold's own answer: `passes` asks it again over the prefix the fold's
+call has just read, once everything of that answer is written and before the archive and the cut
+(`services/project_fold_passes.py`). It is the last moment the cache holds the session and the turns are still stored. No pass
+holds the cut: what it fails at is logged. The time left for the model is counted as for the fold's own call.
+
+After the cut the type is told of it (`after_cut`, hook 10), for whatever waited for the session to be folded; one that raises
+or takes longer than `AFTER_CUT_TIMEOUT_S` is logged, and a delivery that died before it does not ask again.
 
 The family. A project with subprojects folds in one call: the output carries a part for every child the fold folds
 (`subprojects`), code applies the project's part to `state.md` and each child's part to its own fold-owned file
@@ -171,8 +175,8 @@ from ..domain.project import (
     TurnKind,
 )
 from ..domain.coaching_hooks import (
-    FoldMoment, FoldRecords, FoldRecordsHook, FoldWritesHook, TalkLeavesHook, no_fold_records, no_fold_writes,
-    no_talk_leaves)
+    AfterCutHook, FoldMoment, FoldRecords, FoldRecordsHook, FoldWritesHook, no_after_cut, no_fold_records,
+    no_fold_writes)
 from ..domain.project_archive import archive_base, render_archive
 from ..domain.project_awaiting_answers import AskEntry
 from ..domain.project_checks import FoldCheck, FoldViolation
@@ -215,6 +219,7 @@ from ..domain.project_fold_inputs import (
     session_seqs_for,
     violation_file,
 )
+from ..domain.project_fold_pass import FoldOvertaken, PassedFold
 from ..domain.project_fold_request import (
     FOLD_BAD_INPUT,
     FOLD_INVALID_OUTPUT,
@@ -260,6 +265,7 @@ from ..utils.telemetry import mark_span_error, start_span
 if TYPE_CHECKING:
     from .project_awaiting_answers_service import ProjectAwaitingAnswersService
     from .project_fold_files import LiveFiles, ProjectFoldFiles
+    from .project_fold_passes import ProjectFoldPasses
     from .project_text_service import ProjectTextService
     from .user_notification_service import UserNotificationService
 
@@ -278,8 +284,8 @@ DEADLINE_RESERVE_S = 210
 # one read of the evidence after it; planned at half a second an item, the eighty items a fold may bring (`TYPE_WRITES_MAX`, `RECORD_WRITES_MAX`) take
 # forty seconds: a third of this.
 TYPE_WRITES_TIMEOUT_S = 120.0
-# The longest hook 10 may hold back the cut: a few reads, one small write and one enqueue.
-TALK_LEAVES_TIMEOUT_S = 15.0
+# The longest who waited for the cut may take to be told of it: the folded turns are deleted after it.
+AFTER_CUT_TIMEOUT_S = 15.0
 _AGENT_FAILED_PREFIX = "Agent failed. Last error: "
 _MAX_NOTICE_LINES = 20
 _SLACK = "slack"      # a project's channel is a Slack channel (`$project` binds Slack channels only)
@@ -300,14 +306,16 @@ class FoldSideServices:
     fold, where its shrinking is not told to the owner. `hints_stay`: those whose turns have hints
     beside them (`TypeDescriptor.hints_stay`), deleted with the folded turns; for any other type nothing
     looks for them. `writes`: what writes the answer's `type_writes` to the records of the types `writes_at_fold`,
-    while `writes_on`, asked at each fold, says so. `talk_leaves`: what may keep the turns that leave, for those types."""
+    while `writes_on`, asked at each fold, says so. `passes`: what else the folded session is read for (None: nothing);
+    `after_cut`: who is told that it is cut."""
     texts: Optional["ProjectTextService"] = None
     awaiting_answers: Optional["ProjectAwaitingAnswersService"] = None
     records: FoldRecordsHook = no_fold_records
     handoff_anew: FrozenSet[str] = frozenset()
     hints_stay: FrozenSet[str] = frozenset()
     writes: FoldWritesHook = no_fold_writes
-    talk_leaves: TalkLeavesHook = no_talk_leaves
+    passes: Optional["ProjectFoldPasses"] = None
+    after_cut: AfterCutHook = no_after_cut
     writes_at_fold: FrozenSet[str] = frozenset()
     writes_on: Callable[[], bool] = lambda: True
 
@@ -531,7 +539,7 @@ class ProjectFoldTask:
         self._handoff_anew = side.handoff_anew
         self._hints_stay = side.hints_stay
         self._writes = side.writes
-        self._talk_leaves = side.talk_leaves
+        self._passes, self._after_cut = side.passes, side.after_cut
         self._writes_at_fold, self._writes_on = side.writes_at_fold, side.writes_on
         self._agent_budget_s = agent_budget_s
         self._clock = clock
@@ -885,12 +893,16 @@ class ProjectFoldTask:
                     list(check_state(text, child.template)))
         return views
 
+    def _left(self, run: _Run) -> float:
+        """The seconds the model still has in this delivery."""
+        return FOLD_DEADLINE_S - (self._monotonic() - run.started) - DEADLINE_RESERVE_S
+
     async def _call(self, run: _Run, seqs: Sequence[int], blocks: Mapping[str, str],
                     live_state: str, check: Optional[FoldAnswerCheck] = None) -> FoldCallResult:
         """The fold call within the dispatch deadline; any failure ends the delivery (`_Answer`): 503 under the
         delivery cap only for a provider error, a timeout or a missing budget before the call; no answer that could be
         applied `failed`, with an ops alert."""
-        left = FOLD_DEADLINE_S - (self._monotonic() - run.started) - DEADLINE_RESERVE_S
+        left = self._left(run)
         if left < self._agent_budget_s:
             self._log_by_cap(run, "[ProjectFold] %s: %ds left, under one call's budget; no call", run.slug, int(left))
             raise self._by_cap(run)
@@ -1145,13 +1157,13 @@ class _Applier:
         await self._log(order)
         await self._settle_asks()
         await self._write_records()
+        await self._run_passes()
         archived = await self._archive()
-        kept = await self._talk_leaves(archived)
         await self._cut()
+        await self._tell_cut()
         try:
-            if not kept:
-                await self.t._store.delete_turns(self.user_id, ctx.slug, archived,
-                                                 hints=ctx.project.template in self.t._hints_stay)
+            await self.t._store.delete_turns(self.user_id, ctx.slug, archived,
+                                             hints=ctx.project.template in self.t._hints_stay)
         except Exception as e:
             logger.error("[ProjectFold] %s: folded turns not deleted: %s: %s", ctx.slug, type(e).__name__, e)
         await self._warn(await self._send_drafts())
@@ -1206,20 +1218,27 @@ class _Applier:
         logger.info("[ProjectFold] %s: type records asked=%d written=%d already=%d refused=%d", slug,
                     len(fold.type_writes), done.written, done.already, done.refused)
 
-    async def _talk_leaves(self, leaving: Sequence[int]) -> bool:
-        """Whether the project's type keeps the turns that leave, to read them after the cut (module docstring); whatever goes
-        wrong, they are deleted and the fold goes on."""
-        t = self.t
-        if self.project.template not in t._writes_at_fold or not leaving:
-            return False
+    def _moment(self) -> FoldMoment:
+        return FoldMoment(self.pending.stored_at, self.project.session.folded_at, self.run_.zone, fold_turns(self.turns))
+
+    async def _run_passes(self) -> None:
+        """What else the session is read for (module docstring); `done` when another delivery has cut it meanwhile."""
+        t, run = self.t, self.run_
+        if t._passes is None:
+            return
         try:
-            moment = FoldMoment(self.pending.stored_at, self.project.session.folded_at, self.run_.zone, fold_turns(self.turns))
-            return await asyncio.wait_for(t._talk_leaves(self.user_id, self.project, moment, tuple(leaving)),
-                                          TALK_LEAVES_TIMEOUT_S)
+            await t._passes.run(PassedFold(
+                user_id=self.user_id, account_id=run.account_id, project=self.project, fold_id=self.pending.fold_id,
+                seqs=tuple(turn.seq for turn in self.turns), moment=self._moment(), left=lambda: t._left(run)))
+        except FoldOvertaken:
+            raise _Answer(DONE)
+
+    async def _tell_cut(self) -> None:
+        try:
+            await asyncio.wait_for(self.t._after_cut(self.user_id, self.project, self._moment()), AFTER_CUT_TIMEOUT_S)
         except Exception as e:
-            logger.error("[ProjectFold] %s: the talk is not kept to be read: %s: %s", self.project.slug, type(e).__name__, e,
+            logger.error("[ProjectFold] %s: whoever waited for the cut is not told: %s: %s", self.project.slug, type(e).__name__, e,
                          exc_info=True)
-            return False
 
     async def _prepare(self) -> None:
         t, pending = self.t, self.pending

@@ -167,9 +167,7 @@ class CallBricks:
         return tuple(found)
 
     async def _shelf(self, talk: FoldTalk) -> Shelf:
-        """`read_apart`: nobody but this count takes a label in speaking down, so one missed since stays on the list."""
-        held = await self._sources.shelf(talk.programme)
-        return Shelf(held.labels, held.answers, read_apart=True)
+        return await self._sources.shelf(talk.programme)
 
     async def _quotes(self, call: SentCall, talk: FoldTalk, items: Sequence[FoldWrite]) -> Tuple[int, int]:
         """The quotes as verdicts, and how many were written and refused; raises when a write failed."""

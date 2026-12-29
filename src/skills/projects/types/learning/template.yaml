@@ -28,6 +28,11 @@ policy:
   first_try:
     call_review: {provider: openai, tier: performance, thinking_effort: high}
     call_reading: {provider: openai, tier: performance, thinking_effort: high}
+  # What the fold of the project's session does beside keeping its files (decisions/project_fold_passes.md): it goes over the
+  # finished lessons and assessment meetings for how each form and phrase stands, and writes to the course's records.
+  gardener:
+    passes: [lesson_marks]
+    writes_records: true
 max_chars: 12000                 # the state.md size cap
 has_due: false                   # the words due are the clock's, computed when asked (learner_record due_today)
 status_values: [active, paused, stopped]
