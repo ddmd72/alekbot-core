@@ -23,13 +23,15 @@ run (COACHING_PLATFORM_RFC §5.4.8) is built with the day task, both over the en
 is a task queue; so is the giving of a text a closed sitting keeps (§5.4.9), which posts through `notification_service`, over
 its `kept_texts`. The reading of a talk after its fold (§5.7, hook 10) writes by the fold's own writer (`project_fold`) and asks
 the model through `talk_reader`; either None, or no task queue: it answers 501. What was kept to be read is looked after by the
-day tick all the same, over the same keeper (`talk_read_setup.build_talk_reads`).
+day tick all the same, over the same keeper (`talk_read_setup.build_talk_reads`). `policy_of` (`ProjectPackages.policy`) is what the plan check and the call review ask
+for their execution setting; not given: both are on the project's own.
 """
 from typing import Any, Awaitable, Callable, Dict, Mapping, Optional, Tuple
 
 from ..domain.coaching_hooks import run_every_reminder
 from ..domain.worker_task import WorkerTask
 from ..domain.notification_kind import NotificationKind
+from ..domain.project_policy import PolicyOf, default_policy
 from ..infrastructure.notification_sla import dispatch_deadline_s
 from ..infrastructure.project_flags import talk_read_enabled
 from ..ports.account_repository import AccountRepository
@@ -105,7 +107,7 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
                        project_fold: Optional[ProjectFold] = None, project_store: Optional[ProjectStorePort] = None,
                        draft_event_marks: Optional[DedupStore] = None, project_keepalive: Optional[ProjectKeepalive] = None,
                        workspace_store: Optional[WorkspaceStorePort] = None, owner_inbox: Optional[OwnerInbox] = None, plan_checker: Optional[PlanChecker] = None,
-                       geoip_download: Optional[Callable[[], Awaitable[bytes]]] = None, coaching: Optional[CoachingEngine] = None, talk_reader: Optional[AskModel] = None, call_reader: Optional[AskMarks] = None, call_bricks_reader: Optional[AskBricks] = None) -> Mapping[str, WorkerTask]:
+                       geoip_download: Optional[Callable[[], Awaitable[bytes]]] = None, coaching: Optional[CoachingEngine] = None, talk_reader: Optional[AskModel] = None, call_reader: Optional[AskMarks] = None, call_bricks_reader: Optional[AskBricks] = None, policy_of: PolicyOf = default_policy) -> Mapping[str, WorkerTask]:
     """Task type -> runner for every task served outside `WorkerHandler` (what a None dependency means: module docstring)."""
     tasks: Dict[str, WorkerTask] = {}
     empty_answer_reporter = BackgroundEmptyAnswerReporter(alert_sink=alert_sink)
@@ -130,7 +132,7 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
     if coaching is None or plan_checker is None or project_store is None:
         tasks["coaching_plan_check"] = DisabledTask("coaching_plan_check: not configured", 501, {"error": "not configured"})
     else:
-        tasks["coaching_plan_check"] = PlanCheckTask(user_repo, project_store, coaching.store, coaching.registry, coaching.reader, plan_checker, on_findings=coaching.plan_runs.start if coaching.plan_runs else None)
+        tasks["coaching_plan_check"] = PlanCheckTask(user_repo, project_store, coaching.store, coaching.registry, coaching.reader, plan_checker, on_findings=coaching.plan_runs.start if coaching.plan_runs else None, policy_of=policy_of)
     if talks.calls is None:
         tasks["coaching_talk_read"] = DisabledTask("coaching_talk_read: not configured", 501, {"error": "not configured"})
     else:
@@ -237,5 +239,5 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
     else:
         calls = build_course_calls(coaching, task_dispatch, call_reader, build_call_bricks(coaching, project_store, project_fold, call_bricks_reader))
         tasks["coaching_call_read"] = CallReadTask(users=user_repo, projects=project_store, workspace=workspace_store, reads=calls.reads, queue_review=calls.queue_review, queue_read=calls.queue_read, course_cutoff=calls.cutoff, call_record=calls.record)
-        tasks["tutor_call_review"] = TutorCallReviewTask(users=user_repo, projects=project_store, workspace=workspace_store, notification_service=notification_service, ensure_agents=ensure_agents, course_cutoff=calls.cutoff, call_record=calls.record, again=calls.again, recount=calls.recount)
+        tasks["tutor_call_review"] = TutorCallReviewTask(users=user_repo, projects=project_store, workspace=workspace_store, notification_service=notification_service, ensure_agents=ensure_agents, course_cutoff=calls.cutoff, call_record=calls.record, again=calls.again, recount=calls.recount, policy_of=policy_of)
     return tasks

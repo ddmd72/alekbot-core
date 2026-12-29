@@ -10,8 +10,9 @@ The `/worker` blueprint refuses an inactive user for a payload that names one; t
    every milestone's input, the text each plan was made by (`read_text`, the step's skill; none for a step on the
    kernel's common text), the log of the checks at the plateau,
    the parts of the programme's own pack copy the type's content comes from (`pack_reads.py`).
-3. **The call** (`run_checker`, composition's): the project's execution setting as stored now goes with it, so a
-   changed setting changes the next check.
+3. **The call** (`run_checker`, composition's) goes on what the type's policy answers for a plan check (`policy_of`,
+   `decisions/project_type_policy.md`): the project's execution setting as stored now, unless the type names another for
+   the first delivery. So a changed setting changes the next check.
 4. **The result**: findings, then `findings_in`, in one transaction whose reads are compared with the log the rules
    ran over; a plan check or a unit plan in force that changed meanwhile is read again and the rule is asked again
    (`STALE_ATTEMPTS`), never the model. A result that is no longer due is dropped: a late result of an older version
@@ -28,7 +29,7 @@ Public interface:
     RunChecker(user_id, account_id, slug, setting, text, project_type) -> tuple of CheckFinding       raises for no answer
     ReadText(user_id, skill) -> str                                                     raises for no such text
     PlanChecker(run_checker, read_text)
-    PlanCheckTask(users, projects, store, registry, reader, checker, clock, on_findings)
+    PlanCheckTask(users, projects, store, registry, reader, checker, clock, on_findings, policy_of)
     __call__(payload, headers) -> (answer, status)
 """
 from dataclasses import dataclass
@@ -51,6 +52,7 @@ from ...domain.coaching.records import PlanRecord, ProgrammeRoot, ValueRecord
 from ...domain.coaching.registry import CoachingRegistry
 from ...domain.coaching.store_calls import CommitNames, CommitReads, CommitWrites
 from ...domain.project import Project, ProjectExecutionSetting
+from ...domain.project_policy import BackgroundWork, PolicyOf, default_policy
 from ...ports.coaching_store_port import CoachingStorePort
 from ...ports.project_store_port import ProjectStorePort
 from ...ports.user_repository import UserRepository
@@ -117,7 +119,8 @@ class _Check:
 class PlanCheckTask:
     def __init__(self, users: UserRepository, projects: ProjectStorePort, store: CoachingStorePort,
                  registry: CoachingRegistry, reader: EngineReader, checker: PlanChecker,
-                 clock: Callable[[], datetime] = _utc_now, on_findings: Optional[OnFindings] = None) -> None:
+                 clock: Callable[[], datetime] = _utc_now, on_findings: Optional[OnFindings] = None,
+                 policy_of: PolicyOf = default_policy) -> None:
         self._users = users
         self._projects = projects
         self._store = store
@@ -126,6 +129,7 @@ class PlanCheckTask:
         self._checker = checker
         self._clock = clock
         self._on_findings = on_findings
+        self._policy_of = policy_of
 
     async def __call__(self, payload: Dict[str, Any], headers: Mapping[str, Any]) -> Answer:
         try:
@@ -143,7 +147,7 @@ class PlanCheckTask:
                 logger.info("[CoachingPlanCheck] %s:%s:%s nothing done (%s)", user_id[:8], slug, record, check)
                 return {"skipped": check}, 200
             try:
-                found = await self._found(check)
+                found = await self._found(check, retries == 0)
             except Exception as e:
                 return await self._failed(check, retries + 1, e)
             answer, status = await self._written(check, lambda reads, c, stamps: result_writes(
@@ -186,10 +190,12 @@ class PlanCheckTask:
     def _day(self, check: _Check, now: datetime) -> date:
         return client_day(now, check.zone, check.cutoff)
 
-    async def _found(self, check: _Check) -> Tuple[CheckFinding, ...]:
+    async def _found(self, check: _Check, first_try: bool) -> Tuple[CheckFinding, ...]:
         text = render_checker_input(await self._read(check), check.descriptor)
+        setting = self._policy_of(check.project.template).execution(
+            BackgroundWork.PLAN_CHECK, first_try, check.project.execution)
         found = await self._checker.run_checker(
-            check.user_id, check.account_id, check.slug, check.project.execution, text, check.project.template)
+            check.user_id, check.account_id, check.slug, setting, text, check.project.template)
         logger.info("[CoachingPlanCheck] %s: %d findings on %s", check.who, len(found), check.plan.envelope.id)
         return found
 

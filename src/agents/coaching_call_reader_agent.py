@@ -15,7 +15,7 @@ coaching type's own (`CallReading`, a value object of this agent alone, so it li
 plan checker's are, because an agent imports no type. The instruction is a text of the domain that ships with the code;
 there is no Firestore prompt for this agent.
 
-**The call** is `CoachingOneCall`'s (`infrastructure/coaching_one_call.py`): the project's own execution setting, no other
+**The call** is `CoachingOneCall`'s (`infrastructure/coaching_one_call.py`): the execution setting the message brings, no other
 model, the cost recorded as the project's `talk_read`, an answer that cannot be read asked for again and then failed.
 `in_a_hurry`: the review of the call waits for this reading, so it gets the short bounds (`COACHING_CALL_READER`).
 

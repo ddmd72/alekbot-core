@@ -19,11 +19,12 @@ caller names when it builds the call, and never a second one to fall back to: th
 (`COGNITIVE_PROCESS_…` and `OUTPUT_FORMAT_…`), where a prompt that cannot be assembled whole fails the call, or a text of
 the domain that ships with the code (`instruction`). Naming both, or neither, is refused. Out: one JSON object, read by `read_answer`.
 
-**The model** is the project's own execution setting. `setting` comes with each message, read fresh by the task, and is
+**The model** is the execution setting the message brings (`setting`): the project's own, read fresh by the task, or the one
+the type's policy names for the work's first try (`domain/project_policy.py`). It is
 resolved with the project's type by `project_execution_override`, the function Smart's project turn resolves it with, so
 the two cannot drift; a setting with no thinking effort means the user's own default for Smart, as in the turn. No other
 model serves the call, neither another provider's nor a sibling the adapter would step to
-(`LLMRequest.no_model_fallback`): it would not be the one the owner chose. The one step a call takes is the turn's own: a
+(`LLMRequest.no_model_fallback`): it would not be the one that was chosen. The one step a call takes is the turn's own: a
 type's model the provider does not know gives way to the setting's tier (`BaseAgent._call_llm`). An unavailable model
 fails the call, and the task retries it.
 

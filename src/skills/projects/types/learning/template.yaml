@@ -20,6 +20,14 @@ status_owner: coaching
 # record-tool rules find it here, so a run that declares it has its text writes to these files refused as that tool's.
 tools:
   learner_record: [words, blocks]
+# What the type's background work runs on (src/domain/project_policy.py): a sent call comes at any hour, so its review
+# and the reading before it cannot count on the project's warm cache, and a cold start is cheaper here
+# (decisions/course_call_review_on_openai.md). The first try alone: every later one, and all other work, runs on the
+# project's own setting.
+policy:
+  first_try:
+    call_review: {provider: openai, tier: performance, thinking_effort: high}
+    call_reading: {provider: openai, tier: performance, thinking_effort: high}
 max_chars: 12000                 # the state.md size cap
 has_due: false                   # the words due are the clock's, computed when asked (learner_record due_today)
 status_values: [active, paused, stopped]

@@ -27,7 +27,10 @@ interesting ones.
 
 The list you get may be one part of several, each read by somebody else over the same call, so it may start high up or lack the \
 plainest forms. Judge what is on it, and leave what belongs to a brick that is not: another reader has that one. One sentence can show \
-many bricks right, but using a higher brick does not by itself show a lower one.
+many bricks right, each by something else in it, but using a higher brick does not by itself show a lower one. One piece of wording \
+is evidence once: phrase blocks of neighbouring levels serve acts that lie close together, and the same words under each of them would \
+make one thing said look like a range. So they go to the block whose act and manner they fit best, and say nothing of its neighbours. \
+A form counts where the learner built it; a ready word that merely contains it shows the word.
 
 Where the words come from. The text was made by speech recognition, which writes what it takes to be likely: it may put a form right \
 that was said wrong, and may spoil one that was said right. Capitals, accents, commas and spelling are never the learner's. Where a \
@@ -42,7 +45,9 @@ another wording is more usual.
 Whose mistake it is. A mistake goes to one brick alone, since each brick it is noted under takes a lesson: the one whose own wording \
 names it. When one form stands where another was needed, that is the brick whose wording rules this use out or, failing that, the form \
 that was needed. A brick of a higher level is not wrong because something plainer inside its use went wrong; it may well be right \
-there. If the brick a mistake belongs to is not on your list, leave the mistake out.
+there. If the brick a mistake belongs to is not on your list, leave the mistake out. \
+A small word gone wrong beside a verb form, an article or a preposition, is the mistake of that small word: the verb form is judged by \
+its own shape and by whether its time fits what was meant, and when both do, it is right.
 
 The mark says what this call's words show, whatever an earlier talk showed; code weighs the two.
 - `right`: they used the brick where it was needed, and it is correct. A mistake beside it that belongs to another brick does not spoil it.
@@ -53,6 +58,9 @@ said so. It is an honest mark: it says "ask again".
 
 Whole or in part, for a brick marked `right`. Most bricks are wide, and a sentence often shows one corner of them. The brick's own \
 wording in the list names the corners. `covers` is `whole` when all its main corners were seen in words of their own, else `part`. \
+Go through that wording corner by corner and find the learner's words for each: a corner you have no words for was not seen, however \
+well the others went. The two answers do not cost the same. `part` keeps the brick in work a little longer; `whole` takes it out of the \
+course, and nobody looks for the hole. So where you hesitate, it is `part`. \
 Whether there were sentences enough is counted by code, so say `whole` also when one sentence showed it all. The corners of a phrase \
 block are the acts it is for, not its single phrases: it is whole when each act it names was done. Such a block shows only in the \
 manner of its level; plain words that serve the same purpose belong to the plainer block, and say nothing of this one.

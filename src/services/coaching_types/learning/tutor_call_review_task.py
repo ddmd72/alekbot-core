@@ -15,8 +15,8 @@ A project that is a coaching programme (`course_cutoff`, which composition gives
 None for any other project; COACHING_PLATFORM_RFC §5.6.2) gets a review that records into the course. Its run may quote the learner's own lines of the file, and only those
 (`RUN_FILE_KEY`, `kept_call.learner_lines`), so what Lelik said can never be stored as the learner's; the sheet the
 call opened with and its lesson, or the task of a call with none, travel beside them for Learning's desk; the turn has an id of its own, the file's, so the same call reviewed again
-finds its records. The first run of its first try goes on a setting of its own (`call_tries.REVIEW_EXECUTION`,
-`decisions/course_call_review_on_openai.md`); a redelivery and every later try run on the project's. The course's records are dated by the course's day of the call's start, so a call held after midnight
+finds its records. The first run of its first try goes on the setting the type's policy names for it
+(`policy_of`, `decisions/project_type_policy.md`); a redelivery and every later try run on the project's. The course's records are dated by the course's day of the call's start, so a call held after midnight
 belongs to the evening before it, as a chat of that hour does; the words keep the calendar day. The file's text comes inside the repo's wrapper of outside text, under a header that says it is
 material and no request. Whether the project is a programme could not be read: the task raises and is retried, since a
 review without it would lose the evidence. Every other project's review is started as before, byte for byte.
@@ -104,7 +104,7 @@ from ....domain.coaching_types.learning.call_marks import Mark, marks_from, mark
 from ....domain.coaching_types.learning.call_measure import review_of_measure
 from ....domain.coaching_types.learning.call_pace import PACE_IN_REVIEW, PACES_IN_REVIEW, pace_kept, paces_in
 from ....domain.coaching_types.learning.call_tries import (LAST_TRY, MAX_REVIEW_TRIES, RETRY_DELAYS_S,
-                                                          REVIEW_EXECUTION, next_try_in, tried_until)
+                                                          next_try_in, tried_until)
 from ....domain.coaching_types.learning.call_unread import READ, CallMark
 from ....domain.coaching_types.learning.kept_call import (SHEET_OPENED, TASK_FIELD, learner_lines, opened_of, opened_record,
                                                           task_of)
@@ -119,6 +119,8 @@ from ....domain.coaching_types.learning.tutor_call_review_texts import (
 )
 from ....domain.coaching_types.learning.vocabulary import CALL_TASK
 from ....domain.local_time import local_date
+from ....domain.project import Project
+from ....domain.project_policy import BackgroundWork, PolicyOf, default_policy
 from ....ports.project_store_port import ProjectStorePort
 from ....domain.user import UserProfile
 from .call_bricks import SentCall
@@ -172,7 +174,8 @@ class TutorCallReviewTask:
                  ensure_agents: Callable[[str], Awaitable[Any]],
                  course_cutoff: Optional[Callable[[str, str], Awaitable[Optional[int]]]] = None,
                  call_record: Optional["TutorCallRecord"] = None, again: Optional[ReviewAgain] = None,
-                 recount: Optional[Recount] = None, clock: Callable[[], datetime] = _utc_now) -> None:
+                 recount: Optional[Recount] = None, clock: Callable[[], datetime] = _utc_now,
+                 policy_of: PolicyOf = default_policy) -> None:
         self._users = users
         self._projects = projects
         self._workspace = workspace
@@ -183,6 +186,7 @@ class TutorCallReviewTask:
         self._again = again
         self._recount = recount
         self._clock = clock
+        self._policy_of = policy_of
         self._reading: Set[str] = set()         # the courses' calls a run reads right now (module docstring, "One run at a time")
 
     async def __call__(self, payload: dict[str, Any], headers: dict[str, Any]) -> Tuple[dict[str, Any], int]:
@@ -232,9 +236,9 @@ class TutorCallReviewTask:
         return {"status": "being_read"}, 200
 
     async def _tried(self, user_id: str, slug: str, path: str, attempt: int, before: int,
-                     found: Tuple[UserProfile, str, Optional[int]], marks: Tuple[Mark, ...]) -> Tuple[dict[str, Any], int]:
+                     found: Tuple[UserProfile, str, Optional[int], Project], marks: Tuple[Mark, ...]) -> Tuple[dict[str, Any], int]:
         """One try of the call `_found` found; `before`: its deliveries before this one."""
-        profile, text, cutoff = found
+        profile, text, cutoff, project = found
         who, worn = f"{user_id[:8]}/{slug}", before >= MAX_TRY_DELIVERIES
         # The results are the call's day's, in the learner's zone, as the kept file's name holds it; a name that holds
         # no day leaves the run's own day.
@@ -263,8 +267,11 @@ class TutorCallReviewTask:
                 late = attempt > MAX_REVIEW_TRIES or mark is not None
                 again = read_late(held, call_day) if late else read_again(held)
             given = {**given, **self._of_course(path, text, day, held, again, marks)}
-        if record is not None and attempt == 1 and before == 0:     # the first run of the call's first try alone
-            given["run_execution"] = REVIEW_EXECUTION
+        if record is not None:
+            setting = self._policy_of(project.template).execution(
+                BackgroundWork.CALL_REVIEW, attempt == 1 and before == 0, project.execution)
+            if setting != project.execution:        # the project's own is what a run without one goes on
+                given["run_execution"] = setting
         await self._ensure_agents(user_id)
         result = await self._notification.notify(
             user_id=user_id, account_id=profile.account_id, system_alert=alert_frame(path), kind=CALL_REVIEW_KIND,
@@ -299,9 +306,9 @@ class TutorCallReviewTask:
                          "not retried", who, result.agent_status, result.error)
         return {"status": "reviewed"}, 200
 
-    async def _found(self, user_id: str, slug: str, path: str) -> Union[str, Tuple[UserProfile, str, Optional[int]]]:
-        """Whose call it is, its text, and the hour the course's day ends at (None: the project is no course); a word
-        when there is nothing to run for."""
+    async def _found(self, user_id: str, slug: str, path: str) -> Union[str, Tuple[UserProfile, str, Optional[int], Project]]:
+        """Whose call it is, its text, the hour the course's day ends at (None: the project is no course) and the project; a
+        word when there is nothing to run for."""
         who = f"{user_id[:8]}/{slug}"
         profile = await self._users.get_user(user_id)        # fresh: the lock may have landed since the press
         if profile is None or not profile.is_active or not profile.account_id:
@@ -317,7 +324,7 @@ class TutorCallReviewTask:
             logger.error("[TutorCallReview] %s: the kept call file is gone; nothing run", who)
             return "gone"
         cutoff = await self._course_cutoff(user_id, slug) if self._course_cutoff is not None else None
-        return profile, blob.data.decode("utf-8", errors="replace"), cutoff
+        return profile, blob.data.decode("utf-8", errors="replace"), cutoff, project
 
     async def _queued_again(self, user_id: str, slug: str, path: str, attempt: int, zone: Optional[str],
                             marks: Sequence[Mark] = ()) -> bool:

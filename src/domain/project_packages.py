@@ -43,7 +43,7 @@ A type may have an execution setting of its own that its new projects start on (
 composition as the registered types are; a type absent from it starts on the general default,
 `general_execution`, which the specialist's prompt names as the start of any project's proposal). The exact model such a
 type runs on, when it has one, is not here and not in the project's record: it is looked up at each run
-(`project_execution_override`).
+(`project_execution_override`). What a type's background work runs on is its pack's policy (`policy`, `project_policy`).
 
 The module holds several small types of one concept (the loaded packages) on purpose, waiving the one-public-class
 rule.
@@ -67,6 +67,7 @@ from .project_composition import (
 from .project import ProjectExecutionSetting
 from .project_catalogue_write import GENERAL_TOOL_ROLES
 from .project_mode import mode_problem
+from .project_policy import ProjectPolicy
 from .project_template import ProjectTemplate, ProjectType, RegistryRole, TemplateError
 
 
@@ -146,6 +147,11 @@ class ProjectPackages:
             return self.default_executions.get(ProjectType(project_type))
         except ValueError:
             return None
+
+    def policy(self, project_type: Union[ProjectType, str]) -> ProjectPolicy:
+        """The type's policy (`policy:` of its template.yaml); the default for a type that writes none, or is unknown."""
+        pack = self._pack(project_type)
+        return pack.policy if pack is not None else ProjectPolicy()
 
     def type_tool_roles(self) -> Mapping[RegistryRole, str]:
         """Each registry role a type's own record tool writes, with that tool, over every loaded type (module

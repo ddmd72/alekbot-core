@@ -1,6 +1,6 @@
 """A sent call of a course through the composed graph (COACHING_PLATFORM_RFC §5.6.2): its reading is queued in place of the
-review, reads the talk on the project's own model, writes the places not followed and queues the review with the marks; with
-the switch off the review is queued as ever. Every value is a marker."""
+review, reads the talk (on which model: `test_background_work_policy.py`), writes the places not followed and queues the
+review with the marks; with the switch off the review is queued as ever. Every value is a marker."""
 import json
 
 import pytest

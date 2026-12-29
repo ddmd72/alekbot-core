@@ -598,8 +598,9 @@ def _build_worker_handler(db_client: Any, env_config: EnvironmentConfig, *, cont
             project_keepalive=build_project_keepalive(projects=projects, factory=agents.factory),
             owner_inbox=owner_inbox, geoip_download=geoip_download, coaching=coaching,
             plan_checker=build_plan_checker(agents.factory, container.skill_file_resolver, container.prompt_content_store),
-            talk_reader=talk_reader, call_reader=build_call_reader(agents.factory, container.prompt_content_store),
-            call_bricks_reader=build_call_bricks_reader(agents.factory, container.prompt_content_store)),
+            talk_reader=talk_reader, call_reader=build_call_reader(agents.factory, container.prompt_content_store, projects.packages.policy),
+            call_bricks_reader=build_call_bricks_reader(agents.factory, container.prompt_content_store, projects.packages.policy),
+            policy_of=projects.packages.policy),
     )
 
 
