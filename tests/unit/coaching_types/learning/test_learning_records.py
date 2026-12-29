@@ -26,7 +26,7 @@ from tests.unit.coaching.write_world import DAY, MORNING, ZONE, Clock, item
 
 LEARNING = next(d for d in shipped_descriptors() if d.package == "learning")
 TEXTS = frozenset(use.skill for use in LEARNING.steps.uses) | {t for box in LEARNING.boxes for t in box.texts}
-REGISTRY = CoachingRegistry.build([TypeRegistration(LEARNING, TypeAssets(TEXTS, TEXTS))])
+REGISTRY = CoachingRegistry.build([TypeRegistration(LEARNING, TypeAssets(TEXTS, TEXTS), writes_records=True)])
 ANSWER = "Respuesta número uno."
 
 

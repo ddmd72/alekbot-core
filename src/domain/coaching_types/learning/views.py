@@ -8,7 +8,7 @@ the kernel sets among its strands:
 | Section | Runs | What it says |
 |---|---|---|
 | `learning:now` | the chat, the day's message, a call's review | the stage; in the chat the levels held, the pace the learner last asked for in a call, and the slower pace after a break, the two paces alone with a lesson open |
-| `learning:marks` | the chat, and in fewer words a planning run; only while lessons are read once more after their fold, in a course whose pack has forms and phrases | that the reading says how these stand in writing, so the tutor labels none, whatever a step's text asks; what stays the tutor's. Without the instruction on `client/now.md` and in the fold, which has its own. A call's review is asked for no label, so it has no such line |
+| `learning:marks` | the chat, and in fewer words a planning run; only in a course whose pack has forms and phrases | that the reading says how these stand in writing, so the tutor labels none, whatever a step's text asks; what stays the tutor's. Without the instruction on `client/now.md` and in the fold, which has its own. A call's review is asked for no label, so it has no such line |
 | `learning:level_count` | the chat of an intake, once its tasks of reading and of writing are in and no meeting is open, until both levels are written | what they add up to, for the moment the levels are written (`level_count.py`); on `client/now.md` and in the fold without the words on its use |
 | `learning:words_due` | a call's review | how many words are due today, or that it was not computed |
 | `learning:words`, `learning:kinds` | the chat, no lesson open | the words, the kinds of work (`strands.py`) |
@@ -41,11 +41,10 @@ so. Text that a learner or the tutor wrote is quoted as data.
 Public interface:
     SECTIONS
     MARKS, MARKS_PLANNING, MARKS_ALONE               that text: the chat's, a planning run's, and what is true for every reader
-    views(layers, covers, things, lessons_read=False) -> Views                   layers: the names of the packs' first-language layers;
+    views(layers, covers, things) -> Views                   layers: the names of the packs' first-language layers;
                                                      covers: `typical_mistakes.Cover` of each language they serve;
                                                      things: what the packs know of a line's things; the half-levels
-                                                     they have are those of the pages of a pack's parts;
-                                                     lessons_read: whether the section `learning:marks` is there
+                                                     they have are those of the pages of a pack's parts
 """
 from __future__ import annotations
 
@@ -201,13 +200,12 @@ def _beside_line(facts: Facts, line: SittingLine) -> str:
         questions.beside_line(facts, line), call_unread.beside_line(facts, line), strands.beside_line(facts, line)) if said)
 
 
-def views(layers: Iterable[str], covers: Iterable[Cover] = (), things: CourseThings = CourseThings(()),
-          lessons_read: bool = False) -> Views:
+def views(layers: Iterable[str], covers: Iterable[Cover] = (), things: CourseThings = CourseThings(())) -> Views:
     tasks = SummarySection("learning:tasks", TASKS_BUDGET, _In(strands.Tasks(things)), outside=False, inside=True)
     level = SummarySection("learning:level_count", LEVEL_BUDGET, _In(LevelSection(things), (_CHAT,)),
                            whole=_In(LevelSection(things, whole=True), (_CHAT,)))
     held = {half for pack in things.packs for half in pack.halves}
     halves = tuple(half for half in HALVES if half in held)
     return Views(pages=(mistakes_page(covers, halves), *pages(layers, halves, AnswersSince(things))), sections=(
-        *SECTIONS[:1], level, *([_marks_section(things)] if lessons_read else []), *SECTIONS[1:], tasks, CALL_FOUND, UNREAD_CALL, SHEET_SECTION),
+        *SECTIONS[:1], level, _marks_section(things), *SECTIONS[1:], tasks, CALL_FOUND, UNREAD_CALL, SHEET_SECTION),
                  page_by="skill", state=StateView(reads=strands.READS), beside_line=_beside_line, line_state=LineState(things))

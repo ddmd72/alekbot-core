@@ -20,7 +20,7 @@ from tests.support.learning_kit import DAY, facts, lesson
 
 
 def _entry(id_, half, text, retired=""):
-    return SimpleNamespace(id=id_, half=half, text=text, retired=retired)
+    return SimpleNamespace(id=id_, half=half, text=text, retired=retired, part="")
 
 
 THINGS = CourseThings((SimpleNamespace(

@@ -1,7 +1,7 @@
-"""The programme plan waits for the finished sitting it rests on to be read (COACHING_PLATFORM_RFC §5.4.8, §5.7 hook 10;
-`domain/coaching/talk_read.py` `unread`, `services/coaching/plan_run_queue.py` `held`): the plan run and the reading of a talk
-over one store, each as composition builds it. Whatever dies on the way, the plan is made in the end and by a run, and who
-writes meanwhile is not planned at. Every value is invented."""
+"""The programme plan waits for the finished sitting it rests on to be read, which the fold of its talk does (COACHING_PLATFORM_RFC
+§5.4.8, §5.7; `domain/coaching/talk_read.py` `unread`, `services/coaching/plan_run_queue.py` `held`, `after_fold`): the plan run and the
+fold with its pass over one store, each as composition builds it. Whatever dies on the way, the plan is made in the end and by a run,
+and who writes meanwhile is not planned at. Every value is invented."""
 from __future__ import annotations
 
 from dataclasses import replace
@@ -10,24 +10,22 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.composition.coaching_engine_setup import build_coaching_wiring
+from src.composition.coaching_engine_setup import build_coaching_wiring, plan_after_cut
 from src.composition.coaching_setup import coaching_kernel
-from src.composition.talk_read_setup import build_talk_reads
 from src.domain.coaching import coaching_tool_texts as texts
 from src.domain.coaching import plan_run_texts, summary_texts
 from src.domain.coaching.envelope import TurnRef
 from src.domain.coaching.plan_due import PlanDue, PlanNeed
 from src.domain.coaching.plan_run import WAITING_FOR, PlanRunMark
 from src.domain.coaching.summary import RunKind, render_summary
-from src.domain.coaching.talk_read import KEPT_FOR, TalkReadMark, unread
-from src.domain.coaching_hooks import ProjectRun, RunEnd
+from src.domain.coaching.talk_read import unread
+from src.domain.coaching_hooks import FoldMoment, ProjectRun, RunEnd, no_after_cut
 from src.domain.turn_identity import TURN_ID_CONTEXT_KEY
 from src.services.coaching.day_task import DayTask
 from src.services.coaching.plan_run_queue import PlanRunQueue
 from src.services.coaching.plan_run_task import PlanRunTask
 from src.services.coaching.programme_reader import ProgrammeReader
-from src.services.coaching.talk_keeper import ASKS_AGAIN_FOR, TalkKeeper
-from src.services.coaching.talk_read_task import MAX_TRIES
+from src.services.coaching.unread_sittings import UnreadSittings
 from tests.fixtures.coaching_types import toy
 from tests.support.coaching_store_kit import SLUG, USER, at, sitting
 from tests.unit.coaching.day_world import DAY, DEADLINE
@@ -40,13 +38,13 @@ BOUND_UNIT = ("review", [item("set", why="correction: toy reason", attribute="bo
 
 
 class MapWorld(PlanWorld):
-    """`PlanWorld` with a `TalkWorld` over the same records: the plan run's queue asks its hook what is unread, and its keeper asks
-    the queue for the run. The two clocks are moved together (`_at`)."""
+    """`PlanWorld` with a `TalkWorld` over the same records: the plan run's queue asks what is unread, and the fold's cut asks
+    the queue for the run. The two clocks are moved together."""
 
     def __init__(self, kit_db) -> None:
         super().__init__(kit_db)
         self.talk = TalkWorld(lambda **kwargs: self.db)
-        self.plan_runs = PlanRunQueue(self.dispatch, self.store, DEADLINE, clock=self.clock, unread=self.talk.hook.unread)
+        self.plan_runs = PlanRunQueue(self.dispatch, self.store, DEADLINE, clock=self.clock, unread=self.talk.unread)
         kernel = coaching_kernel(self.registry, self.store, {toy.PACKAGE: self.services}, clock=self.clock,
                                  plan_ahead=self.plan_runs.start, plan_held=self.plan_runs.held)
         self.kernel, self.hooks = kernel, kernel.hooks
@@ -54,8 +52,7 @@ class MapWorld(PlanWorld):
                                 clock=self.clock)
         self.day_task = DayTask(self.users, self.projects, self.store, self.registry, self.reader, self._settle, self.mirror,
                                 self.notify, self._ensure, clock=self.clock, plan_first=self.plan_runs.before_day)
-        keeper = TalkKeeper(self.store, self.projects, self.registry, self.talk.clock, plan_runs=self.plan_runs)
-        self.talk.keeper = self.talk.task._keeper = self.talk.tick._talks = keeper
+        self.talk.after_cut = plan_after_cut(self.registry, self.plan_runs)
 
     async def begins(self, words=WORDS):
         self.turns += 1
@@ -71,21 +68,14 @@ class MapWorld(PlanWorld):
         await self.talk.practice(1, 2)
         await self.chat(BOUND_PLAN)
 
-    def _at(self) -> None:
+    async def fold(self, told: bool = True) -> None:
+        """`told` False: the process went between the cut and the asking for the run."""
         self.talk.clock.now = self.clock.now
-
-    async def fold(self) -> bool:
-        self._at()
-        return await self.talk.fold()
-
-    async def reads(self) -> None:
-        self._at()
-        await self.talk.run_out()
-        self.clock.now = self.talk.clock.now
-
-    async def ticks(self) -> None:
-        self._at()
-        await self.talk.tick({}, {})
+        after_cut = self.talk.after_cut
+        if not told:
+            self.talk.after_cut = no_after_cut
+        await self.talk.fold()
+        self.talk.after_cut = after_cut
 
     async def held(self):
         return (await self.store.plan_run(USER, SLUG))
@@ -110,12 +100,17 @@ async def world(kit_db, monkeypatch):
 
 async def test_the_map_is_made_once_the_last_sitting_has_been_read_and_not_before(world):
     assert await world.deliver() == WAITS                   # not folded yet
-    assert await world.fold() is True
-    assert await world.deliver() == WAITS                   # folded, its turns wait to be read
     assert world.coach.calls == [] and len(world.tasks()) == 1
-    await world.reads()
-    assert len(world.tasks()) == 2 and world.tasks()[-1]["payload"]["key"] == "talk:0"
+    await world.fold()
+    assert len(world.tasks()) == 2 and world.tasks()[-1]["payload"]["key"] == "fold:0"
     assert await world.is_planned() and len(world.coach.calls) == 1
+
+
+async def test_a_fold_no_plan_waited_for_asks_for_no_run(world):
+    world.talk.half.plan_awaits = lambda sitting: False
+    asked = len(world.tasks())
+    await world.fold()
+    assert world.talk.model.calls and len(world.tasks()) == asked
 
 
 async def test_a_run_that_waits_leaves_its_mark_over_the_need_and_holds_no_other(world):
@@ -126,14 +121,11 @@ async def test_a_run_that_waits_leaves_its_mark_over_the_need_and_holds_no_other
 
 async def test_who_writes_in_between_plans_nothing_and_starts_nothing(world):
     await world.deliver()
-    for folded in (False, True):
-        if folded:
-            await world.fold()
-        start = await world.begins()
-        assert summary_texts.PLAN_HELD in start.summary[0] and "toy-planning" not in start.summary[0]
-        assert summary_texts.PLAN_AHEAD not in start.summary[0]
-        assert plan_run_texts.PLAN_AFTER_READING in (await start.handlers[texts.COACHING_TOOL](_tool(MAP))).result_str
-        await start.finish(RunEnd())
+    start = await world.begins()
+    assert summary_texts.PLAN_HELD in start.summary[0] and "toy-planning" not in start.summary[0]
+    assert summary_texts.PLAN_AHEAD not in start.summary[0]
+    assert plan_run_texts.PLAN_AFTER_READING in (await start.handlers[texts.COACHING_TOOL](_tool(MAP))).result_str
+    await start.finish(RunEnd())
     assert len(world.tasks()) == 1 and world.kit.raw("coaching_plans") == {}
 
 
@@ -177,87 +169,34 @@ async def test_the_days_message_waits_once_and_then_goes_out_beside_a_map_that_s
 # ----------------------------------------------------------------------------- whatever dies, the map is made
 
 
-async def test_a_reading_given_up_starts_the_run_as_a_good_one_does(world):
+async def test_a_reading_that_came_to_nothing_starts_the_run_as_a_good_one_does(world):
     await world.deliver()
+    world.talk.model.script = {name: RuntimeError("toy provider down") for name in ("1 of 2", "2 of 2")}
     await world.fold()
-    world.talk.model.script = {"1 of 2": RuntimeError("toy provider down")}
-    await world.reads()
-    assert len(world.talk.model.calls) == 2 * MAX_TRIES and (await world.talk.mark()).state == "failed"
-    assert len(world.tasks()) == 2 and await world.is_planned()
+    assert len(world.talk.model.calls) == 2 and len(world.tasks()) == 2 and await world.is_planned()
 
 
-async def test_turns_nobody_kept_hold_no_map_and_the_next_chats_end_asks_for_it(world):
+async def test_a_cut_nobody_was_told_of_holds_no_map_and_the_next_chats_end_asks_for_it(world):
     await world.deliver()
-    world.talk.queue.fail = True
-    assert await world.fold() is False
+    await world.fold(told=False)
     seen = await world.chat()
     assert summary_texts.PLAN_HELD not in seen and summary_texts.PLAN_AHEAD not in seen
     assert len(world.tasks()) == 2 and await world.is_planned()
 
 
-async def test_turns_nobody_kept_hold_no_map_and_the_day_task_asks_for_it(world):
+async def test_a_cut_nobody_was_told_of_holds_no_map_and_the_day_task_asks_for_it(world):
     await world.deliver()
-    world.talk.queue.fail = True
-    await world.fold()
+    await world.fold(told=False)
     await world.run_day(DAY + timedelta(days=1))
     assert len(world.tasks()) == 2 and await world.is_planned()
 
 
-@pytest.mark.parametrize("folded", [True, False])
-async def test_a_lost_reading_or_a_fold_that_never_came_holds_the_map_through_the_next_day_and_no_longer(world, folded):
+async def test_a_fold_that_never_came_holds_the_map_through_the_next_day_and_no_longer(world):
     await world.deliver()
-    if folded:
-        await world.fold()
-        world.talk.queue.waiting.clear()
     await world.run_day(DAY + timedelta(days=1))
     assert await world.deliver() == WAITS
     await world.run_day(DAY + timedelta(days=2))
     assert len(world.tasks()) == 3 and await world.is_planned()
-
-
-async def test_a_lost_reading_given_up_by_the_tick_starts_the_run(world):
-    await world.deliver()
-    await world.fold()
-    world.talk.queue.waiting.clear()
-    world.clock.now += KEPT_FOR
-    await world.ticks()
-    assert (await world.talk.mark()).state == "failed" and len(world.tasks()) == 2
-    assert await world.is_planned()
-
-
-async def test_a_reading_that_died_right_after_it_was_settled_asks_when_it_is_delivered_again(world, monkeypatch):
-    await world.deliver()
-    await world.fold()
-    payload = world.talk.queue.waiting[0]["payload"]
-    over = world.talk.keeper.over
-
-    async def dies(*args):
-        raise RuntimeError("toy process gone")
-
-    monkeypatch.setattr(world.talk.keeper, "over", dies)
-    with pytest.raises(RuntimeError):
-        await world.talk.deliver()
-    monkeypatch.setattr(world.talk.keeper, "over", over)
-    assert (await world.talk.mark()).state == "done" and len(world.tasks()) == 1
-    assert await world.talk.deliver(payload) == ({"skipped": "nothing_waits"}, 200)
-    assert len(world.tasks()) == 2 and await world.is_planned()
-
-
-@pytest.mark.parametrize("folded", [True, False])
-async def test_switched_off_no_map_waits(world, folded):
-    if folded:
-        await world.fold()
-    world.talk.on = False
-    assert await world.is_planned()
-
-
-async def test_switched_off_the_chats_summary_is_the_one_of_a_course_that_reads_no_talk(world):
-    world.talk.on = False
-    world.clock.now += WAITING_FOR                          # the reply's own run was lost: the chat may plan
-    seen = (await world.begins()).summary
-    world.hooks = coaching_kernel(world.registry, world.store, {toy.PACKAGE: world.services}, clock=world.clock,
-                                  plan_ahead=world.plan_runs.start).hooks
-    assert seen == (await world.begins()).summary and "toy-planning" in seen[0]
 
 
 async def test_a_store_that_cannot_tell_leaves_the_chat_to_plan_and_the_run_to_the_next_delivery(world, monkeypatch):
@@ -266,7 +205,7 @@ async def test_a_store_that_cannot_tell_leaves_the_chat_to_plan_and_the_run_to_t
     async def down(*args):
         raise RuntimeError("toy store down")
 
-    monkeypatch.setattr(world.talk.store, "talk_read", down)
+    monkeypatch.setattr(world.talk.store, "sittings_since", down)
     seen = await world.chat()
     assert summary_texts.PLAN_HELD not in seen and summary_texts.PLAN_AHEAD not in seen and "toy-planning" in seen
     assert await world.deliver() == ({"error": "store_failed"}, 500) and world.coach.calls == []
@@ -280,20 +219,15 @@ def _held(generation, seq, on=DAY):
     return replace(record, envelope=replace(record.envelope, turn=TurnRef("t-1", generation, seq, 1)))
 
 
-@pytest.mark.parametrize("held, waiting, said", [
-    (_held(3, 1), (), True),                                # its session goes on
-    (_held(2, 5), (4, 5, 6), True),                         # folded, its opening turn waits
-    (_held(2, 5), (6, 7), False),                           # cut in two: the opening turn is read
-    (_held(2, 5), (), False),                               # read, or gone unread
-    (_held(3, 1, DAY - timedelta(days=1)), (), True),
-    (_held(3, 1, DAY - timedelta(days=2)), (1,), False),    # nobody waits longer
-    (replace(_held(3, 1), envelope=replace(_held(3, 1).envelope, turn=None)), (0, 1), False),
+@pytest.mark.parametrize("held, said", [
+    (_held(3, 1), True),                                    # its session goes on
+    (_held(2, 5), False),                                   # folded
+    (_held(3, 1, DAY - timedelta(days=1)), True),
+    (_held(3, 1, DAY - timedelta(days=2)), False),          # nobody waits longer
+    (replace(_held(3, 1), envelope=replace(_held(3, 1).envelope, turn=None)), False),
 ])
-def test_when_a_sitting_is_unread(held, waiting, said):
-    mark = TalkReadMark("running", at(DAY), "toy", waiting, (5,))
-    assert unread([held], mark, 3, DAY) is said
-    assert unread([held], None, 3, DAY) is (said and not waiting)
-    assert unread([], mark, 3, DAY) is False
+def test_when_a_sitting_is_unread(held, said):
+    assert unread([held], 3, DAY) is said and unread([], 3, DAY) is False
 
 
 async def test_only_a_sitting_the_type_reads_is_waited_for(world):
@@ -304,13 +238,23 @@ async def test_only_a_sitting_the_type_reads_is_waited_for(world):
 # ----------------------------------------------------------------------------- as composition joins them
 
 
-def test_composition_gives_the_plan_runs_queue_the_talks_and_the_talks_keeper_that_queue():
+async def test_composition_has_the_cut_of_a_coaching_project_alone_ask_the_engines_queue(monkeypatch):
     basis = SimpleNamespace(coaching_registry=REGISTRY, coaching_store=object())
     reads = SimpleNamespace(services={toy.PACKAGE: toy.ToyServices()}, reader=SimpleNamespace(read=object()), folds={}, words=None)
     projects = SimpleNamespace(tutor_binding=object(), store=object())
     engine = build_coaching_wiring(basis, reads, projects, object(), None, object()).engine
-    assert engine.plan_runs._unread == engine.talk_reads.unread
-    assert build_talk_reads(engine, object(), None, None).keeper._plan_runs is engine.plan_runs
+    assert isinstance(engine.plan_runs._unread.__self__, UnreadSittings)
+    asked = []
+
+    async def after_fold(*args):
+        asked.append(args)
+    monkeypatch.setattr(engine.plan_runs, "after_fold", after_fold)
+    session = SimpleNamespace(generation=2, active_from_seq=5)
+    for template in ("goal", toy.PACKAGE):
+        await plan_after_cut(REGISTRY, engine.plan_runs)(USER, SimpleNamespace(
+            slug=SLUG, template=template, session=session), FoldMoment(at(DAY), None, ZONE))
+    assert asked == [(USER, SLUG, toy.PACKAGE, 2, DAY, 5)]
+    assert plan_after_cut(REGISTRY, None) is no_after_cut
 
 
 # ----------------------------------------------------------------------------- the seams
@@ -318,7 +262,7 @@ def test_composition_gives_the_plan_runs_queue_the_talks_and_the_talks_keeper_th
 
 @pytest.mark.parametrize("begins, said", [(0, False), (4, True), (5, True), (6, False)])
 def test_a_sitting_of_the_old_generation_is_unread_when_its_turns_are_the_new_sessions(begins, said):
-    assert unread([_held(2, 5)], None, 3, DAY, begins) is said
+    assert unread([_held(2, 5)], 3, DAY, begins) is said
 
 
 async def test_a_chat_is_told_of_a_wait_for_a_meeting_whose_turns_the_new_session_holds(kit_db, monkeypatch):
@@ -352,14 +296,3 @@ async def test_a_task_whose_runs_failed_is_not_asked_for_again_by_its_own_trigge
     await world.store.move_plan_run(USER, SLUG, lambda mark: PlanRunMark("failed", world.clock.now, "talk:0", "toy-need"))
     assert await world.plan_runs.start(USER, SLUG, "talk:0") is False
     assert await world.plan_runs.start(USER, SLUG, "talk:1") is True
-
-
-async def test_the_tick_asks_again_for_a_reading_given_up_a_while_ago_and_then_no_more(world):
-    await world.deliver()
-    await world.fold()
-    world.talk.on = False
-    await world.reads()
-    world.clock.now += ASKS_AGAIN_FOR
-    before = len(world.tasks())
-    await world.ticks()
-    assert (await world.talk.mark()).state == "failed" and len(world.tasks()) == before

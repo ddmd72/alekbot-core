@@ -1,5 +1,5 @@
-"""While lessons are read once more the tutor and the fold leave the labels of writing to that reading
-(`COACHING_TALK_READ=lessons`; COACHING_PLATFORM_RFC §5.7). So whatever happens to a form somebody has to be left for it: the
+"""The tutor and the fold leave the labels of writing to the reading of the finished sittings
+(COACHING_PLATFORM_RFC §5.7). So whatever happens to a form somebody has to be left for it: the
 reader is asked about it, or the fold is told of the gap. Every value is a marker."""
 import json
 from dataclasses import replace
@@ -19,7 +19,7 @@ from tests.support.fold_talk_kit import evidence, talk
 from tests.support.learning_kit import DAY, facts, lesson
 from tests.unit.coaching_types.learning.lesson_world import verdict
 from tests.unit.coaching_types.learning.test_lesson_read_list_and_dates import LANGUAGE, THINGS, _label, _level
-from tests.unit.coaching_types.learning.test_lesson_read_whole_path import BAD, _in_a_unit, lessons  # noqa: F401
+from tests.unit.coaching_types.learning.test_lesson_read_whole_path import BAD, _in_a_unit
 from tests.unit.services.test_project_fold_task import _success
 
 
@@ -29,7 +29,7 @@ def _half(*labels):
 
     async def nothing(*args):
         return ()
-    return LearningFold(nothing, nothing, THINGS, shelf=shelf, lessons_read=True)
+    return LearningFold(nothing, nothing, THINGS, shelf=shelf)
 
 
 def _talk(held, answers=(), said_on=DAY):
@@ -77,21 +77,17 @@ async def test_what_was_missed_in_a_lesson_gets_its_day_though_a_meeting_was_fol
     assert label.fields.get("next_check") == (DAY + timedelta(days=4)).isoformat()
 
 
-@pytest.mark.parametrize("why", ["no answer", "the word is taken back"])
-async def test_what_the_tutor_noted_as_missed_is_asked_again_though_the_lesson_went_unread(kit_db, lessons, why):  # noqa: F811
+async def test_what_the_tutor_noted_as_missed_is_asked_again_though_the_lesson_went_unread(kit_db):
     """The reading that failed leaves the miss to the next fold: it is told of it, and what it writes gives the form its day."""
     course = await _in_a_unit(kit_db)
     await course.says("Toy start.", action="open")
     await course.says(BAD, action="record", evidence=[verdict("G03", "wrong", BAD)])
     await course.says("Toy goodbye.", action="close", ran="yes")
+
+    async def down(*args):
+        raise RuntimeError("toy model down")
+    course.model.ask = down
     await course.fold()
-    if why == "no answer":
-        async def down(message):
-            raise RuntimeError("toy model down")
-        course.model.process = down
-    else:
-        course.on = False
-    await course.deliver()
     assert await course.turns_kept() == [] and course.quotes() == [("G03", "wrong", BAD)] and await course.labels() == {}
 
     course.night(2)

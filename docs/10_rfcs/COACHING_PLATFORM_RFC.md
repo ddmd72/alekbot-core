@@ -1165,12 +1165,12 @@ to be made while the client waited for a reply. They are made after it, by a run
 - **Who asks** (`PlanRunQueue`, one `/worker` task `coaching_plan_run` a trigger): a run's end, when a plan was due at its
   start or it wrote `bound_for` or a `replan_trigger` (the task starts a minute later); the plan check, once its findings are written; the day
   task, for what the two lost. Nothing is asked for while the client has a sitting open: the turn that ends it asks.
-- **The map waits for the reading of the last sitting** (`PlanRunQueue.held`; hook 10, §5.7). A map rests on what the assessment showed, and
-  its last meeting is read only after its fold. While a sitting the type reads is still to be read, by the state of the records and
-  never by a guessed time, the map is not made: the task ends, a chat is told what the plan waits for and plans nothing, and the end of the
-  reading, good or given up, asks for the run. A sitting is waited for on its own client day and the next, so whatever dies, the next chat's end or the
-  day task brings the map. The day's message waits once, as for any run. A unit's plan never waits, and with `COACHING_TALK_READ=off` nothing does.
-  A type may have sittings read that no plan rests on, as Learning its ordinary lessons at `lessons`: nothing waits for these (`PlanAwaitsReading`).
+- **The map waits for the reading of the last sitting** (`PlanRunQueue.held`; §5.7). A map rests on what the assessment showed, and
+  its last meeting is read by the fold of its talk (`decisions/project_fold_passes.md`). While a sitting the type reads is still to be read, by the state of
+  the records and never by a guessed time, the map is not made: the task ends, a chat is told what the plan waits for and plans nothing, and the fold asks
+  for the run once it has cut (hook 10), whatever the reading came to. A sitting is waited for on its own client day and the next, so whatever dies, the next
+  chat's end or the day task brings the map. The day's message waits once, as for any run. A unit's plan never waits.
+  A type may have sittings read that no plan rests on, as Learning its ordinary lessons: nothing waits for these (`PlanAwaitsReading`).
 - **One at a time.** A small document of its own beside the records, `coaching_current/_plan_run`, moved in a transaction,
   says `waiting`, `running`, `done` or `failed`. The first two lapse (5 and 10 minutes), so a run that died holds nothing.
   It is no field of the project's record, which an older revision would refuse, and no revision reads the collection whole.
@@ -1255,7 +1255,6 @@ class TypeDescriptor:            # src/domain/coaching/descriptor.py; built by t
     pack: PackSpec               # 7, pure: parse(files), select(facts), part_reads, part_for(frame, facts, parts), copy points
                                  # 8, `services`: the I/O half, TypeServices, registered beside it (§5.5.8)
     hints_stay: bool = False     # not a point: the hints of a run stay in the talk until the fold (decisions/hints_stay_in_the_talk.md)
-    writes_at_fold: bool = False # not a point: the fold may write to the records through the type's half (decisions/fold_writes_type_records.md)
     fold_sets: tuple[str, ...] = ()   # not a point: the attributes that half may set or add to (decisions/fold_puts_the_record_right.md)
     own_room: bool = False       # not a point: Smart sends the type's runs a short start prompt of their own (decisions/course_own_room.md)
 
@@ -1539,12 +1538,11 @@ subscribes to known attributes.
   in the intake, and only with none the fixed tasks of the code. A measuring call says a question again in simpler
   words and never translates it. Before each scene of the intake's call Lelik tells the learner their side of it whole,
   and the review holds no fact against them that he left out.
-- **A sent call is read whole before its review** (the task `coaching_call_read`, on unless `COACHING_TALK_READ` is
-  off): a model, on the first try the one the type's policy names
+- **A sent call is read whole before its review** (the task `coaching_call_read`): a model, on the first try the one the type's policy names
   (`../04_solution_strategy/decisions/project_type_policy.md`) and later the project's own, marks every answer of the learner's, code writes `learning:not_followed`
   for each one not followed, and the review gets the marks as one reader's opinion. A failed reading lets the review go
   without them and is tried again by itself. A call of the intake is read at the same time for what it shows of each form and
-  phrase of the pack: verdicts and labels in speaking, by the rules of the reading of §5.7 (hook 10), so the map holds them before
+  phrase of the pack: verdicts and labels in speaking, by the rules of the reading of §5.7, so the map holds them before
   the review can end the intake. After the review of a lesson's call the labels in speaking that are there are counted
   anew from its verdicts.
 - **The call review** reads the kept call file's task part; the call carries the key of its lesson and the sheet it
@@ -1689,8 +1687,8 @@ tasks are not a hook: composition registers `coaching_day_tick` and `coaching_da
 | 6 | `feed(project, name)` | the voice call setup (`src/services/voice_call_setup_service.py:149-153`) | replaces its `tutor_calls` parameter | the type's named render (the call block, the opening to keep, the call-local tools and their data). **As built (P8):** `feed(project, name) -> Optional[Feed]`, `name` the call's mode; a feed may also name the pace of the call (`Feed.pace`, None: nothing said of it); the host resolves the project: `VoiceBoundProject` (`src/services/voice_bound_project.py`) reads the voice binding (`UserProfile.tutor_project`) and the project store, open projects only, no type named, injected into the call setup as one callable beside `feed`; with no binding or no feed the hook is not asked (with no feed nothing is read); a failed read runs the call unfed |
 | 7 | `prompt_parts(user_id, project)` | `ProjectPromptService.load`, when a generation's project block is built and at no other time | a new optional parameter of that service | `PromptParts(parts, holds)`: the keys the block gets (name, comment, text) and one opaque name for each state of the records they show. **As built:** `PromptPartsReader` (`src/services/coaching/prompt_parts.py`) answers with `read_root` alone, the `client/` root the block's folder line names; `parts` and `holds` are empty for every type, and the host's side of them stays until it is taken out of Smart's shared path; a failed read never costs the turn: the host builds a block for that turn, neither held nor stored; a project of no registered type costs no read (`decisions/coaching_texts_read_from_pages.md`) |
 | 8 | `fold_records(user_id, project, moment)` | `ProjectFoldTask`, before the fold's one call | `FoldSideServices`, a bundle that exists | `FoldRecords(text, handoff)`: what the programme's records hold at the fold, shown as the request's `type_records` block, and how the Handoff section is stored, the status of the last sitting under its own day. **As built (added after the first seven):** `FoldRecordsReader` (`src/services/coaching/fold_records.py`; `decisions/coaching_status_at_the_fold.md`); what the fold makes of it is said in the type's `FOLD.md` |
-| 9 | `fold_writes(user_id, project, moment, items)` | `ProjectFoldTask`, after the files landed and before the cut, for a type that declares `writes_at_fold` | `FoldSideServices` | `FoldWritten(written, already, refused)`: what the fold's answer asked to be observed or put right on the records and code let through. Never raises. **As built (added last):** `FoldWriter` (`src/services/coaching/fold_writes.py`) over the type's half (`TypeFold`, `src/domain/coaching/extension/fold.py`; `decisions/fold_writes_type_records.md`, `decisions/fold_puts_the_record_right.md`) |
-| 10 | `talk_leaves(user_id, project, moment, numbers)` | `ProjectFoldTask`, between the archive and the cut, for the same types | `FoldSideServices` | whether the type keeps the turns that leave, to have the talk read once more (`ReadsTalk`) and to delete them itself; the map waits for that reading (§5.4.8). Learning reads its assessment meetings, and its lessons behind a switch; while it does, the labels of forms and phrases in writing are written by the reading alone. A sent call goes the same way without the hook, as a talk of its own (§5.6.2) |
+| 9 | `fold_writes(user_id, project, moment, items)` | `ProjectFoldTask`, after the files landed and before the cut, for a type whose policy has `writes_records` (`template.yaml`, `gardener`) | `FoldSideServices` | `FoldWritten(written, already, refused)`: what the fold's answer asked to be observed or put right on the records and code let through. Never raises. **As built (added last):** `FoldWriter` (`src/services/coaching/fold_writes.py`) over the type's half (`TypeFold`, `src/domain/coaching/extension/fold.py`; `decisions/fold_writes_type_records.md`, `decisions/fold_puts_the_record_right.md`) |
+| 10 | `after_cut` | `ProjectFoldTask`, after the cut | `FoldSideServices` | nothing: the kernel asks for the plan that waited for this talk to be read (§5.4.8). **As built:** the reading itself is no hook but a pass of the fold (`TalkPass`, `src/services/coaching/talk_pass.py`; `decisions/project_fold_passes.md`), over the type's `ReadsTalk`, before the cut. Learning reads its assessment meetings and its lessons, and the labels of forms and phrases in writing are written by that reading alone. A sent call is read the same way without the fold, as a talk of its own (§5.6.2) |
 
 The hooks replace the six Learning parameters of `WorkspaceService` (`round_cap`, `course_pack`, `learning_sessions`,
 `journal_writer`, `stage_level`, `project_mode`, `src/services/workspace_service.py:277-283`): five leave with the code

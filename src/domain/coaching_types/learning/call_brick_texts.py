@@ -1,6 +1,6 @@
 """What the reader of a call of the intake is asked of its bricks (COACHING_PLATFORM_RFC §5.6.2). Pure: stdlib only. Model-read text that
-ships with the code, as every `*_texts.py`; the reader has no other instruction. Its sense is the prompt's for a finished meeting in
-the chat (`COACHING_TALK_READER`), said for words that were spoken; the shape of the answer is the same, and so is its schema.
+ships with the code, as every `*_texts.py`; the reader has no other instruction. Its sense is the text's for a finished meeting in
+the chat (`talk_brick_texts.py`), said for words that were spoken; the shape of the answer is the same, and so is its schema.
 
 Public interface:
     call_brick_instruction(language) -> str       `language`: the course's, by its English name

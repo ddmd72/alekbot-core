@@ -24,12 +24,10 @@ unbound (ruling 15: no workroom, no day run):
    claim, never the name, keeps two tasks of one day from posting twice;
    a failed enqueue moves the claim `claimed → released`, and so does an enqueue the queue answers with no task (the
    name is taken, see `_programme`), so a later tick enqueues again.
-Before any of this, and for the programmes and the users it passes over too (closed, unbound, locked), the turns a type kept
-to read after a fold are looked after (`talks`, `talk_keeper.py`): nothing else would delete those of a task that was lost.
 A failure of one programme is logged and the others go on. Answers the counts, 200.
 
 Public interface:
-    DayTickTask(users, projects, store, registry, dispatch, deadline_seconds, clock, kept_texts, talks)
+    DayTickTask(users, projects, store, registry, dispatch, deadline_seconds, clock, kept_texts)
     __call__(payload, headers) -> (counts, 200)
 """
 from datetime import date, datetime, time, timezone
@@ -61,10 +59,6 @@ class LooksAgain(Protocol):
     async def look_again(self, user_id: str, slug: str, day: date) -> None: ...
 
 
-class KeepsTalks(Protocol):
-    async def sweep(self, user_id: str, project: Project) -> None: ...
-
-
 def day_dedup_key(user_id: str, slug: str, day: str, attempt: int = 1) -> str:
     return f"{DAY_TASK}:{user_id}:{slug}:{day}" + (f":{attempt}" if attempt > 1 else "")
 
@@ -76,8 +70,7 @@ def _utc_now() -> datetime:
 class DayTickTask:
     def __init__(self, users: UserRepository, projects: ProjectStorePort, store: CoachingStorePort,
                  registry: CoachingRegistry, dispatch: Dispatch, deadline_seconds: int,
-                 clock: Callable[[], datetime] = _utc_now, kept_texts: Optional[LooksAgain] = None,
-                 talks: Optional[KeepsTalks] = None) -> None:
+                 clock: Callable[[], datetime] = _utc_now, kept_texts: Optional[LooksAgain] = None) -> None:
         self._users = users
         self._projects = projects
         self._store = store
@@ -86,7 +79,6 @@ class DayTickTask:
         self._deadline_seconds = deadline_seconds
         self._clock = clock
         self._kept_texts = kept_texts
-        self._talks = talks
 
     async def __call__(self, payload: Dict[str, Any], headers: Dict[str, Any]) -> Tuple[Dict[str, Any], int]:
         if not self._registry.descriptors():
@@ -96,7 +88,6 @@ class DayTickTask:
                   "held": 0, "name_taken": 0, "failed": 0}
         for listed in await self._users.list_users():
             user = await self._users.get_user(listed.user_id)      # fresh: the lock may have landed since the list
-            await self._look_after_talks(listed.user_id)
             if user is None or not user.is_active or not user.account_id:
                 continue
             for project in await self._projects.list_projects(user.user_id):
@@ -113,22 +104,6 @@ class DayTickTask:
                 counts[outcome] += 1
         logger.info("[CoachingTick] pass %s", counts)
         return counts, 200
-
-    async def _look_after_talks(self, user_id: str) -> None:
-        """Every coaching project of the user's; what fails is the next tick's, and never the day's."""
-        if self._talks is None:
-            return
-        try:
-            projects = [p for p in await self._projects.list_projects(user_id) if self._registry.is_coaching(p.template)]
-        except Exception as e:
-            logger.error("[CoachingTick] %s kept turns not looked after: %s: %s", user_id[:8], type(e).__name__, e)
-            return
-        for project in projects:
-            try:
-                await self._talks.sweep(user_id, project)
-            except Exception as e:
-                logger.error("[CoachingTick] %s:%s kept turns not looked after: %s: %s", user_id[:8], project.slug,
-                             type(e).__name__, e, exc_info=True)
 
     async def _programme(self, user: UserProfile, project: Project, now: datetime) -> str:
         who = f"{user.user_id[:8]}:{project.slug}"

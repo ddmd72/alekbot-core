@@ -3,8 +3,8 @@
 
 A brick is a form or a phrase block of the course's pack. In an assessment nobody knows the learner's border yet, so all of them
 are asked about, at every half-level the pack has. One held whole in the skill (writing, or speaking for a call) is left out: another right answer tells nothing, and a
-slip reaches the record as the tutor's or the fold's mistake, which puts it back here once its label is lowered. While lessons are
-read too nobody but this reading lowers it or takes the day of its check away (`Shelf.read_apart`), so there one missed since its label, or whose check is due, stays on the list.
+slip reaches the record as the tutor's or the fold's mistake, which puts it back here once its label is lowered. Nobody but
+this reading lowers it or takes the day of its check away, so one missed since its label, or whose check is due, stays on the list.
 
 **After a lesson** the border is known, and most of the pack says nothing of an evening. Asked about are
 
@@ -87,7 +87,7 @@ def _earlier(talk: FoldTalk, brick: PackItem, things: CourseThings, shelf: Shelf
 def _whole(talk: FoldTalk, things: CourseThings, shelf: Shelf) -> Set[str]:
     of = LabelOf(things)
     return {str(v.key) for v in shelf.labels if v.fields.get("value") in KNOWN
-            and not (shelf.read_apart and (_due(talk, v) or misses_since(talk, of, v)))}
+            and not (_due(talk, v) or misses_since(talk, of, v))}
 
 
 def _due(talk: FoldTalk, label: ValueRecord) -> bool:

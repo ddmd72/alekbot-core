@@ -22,7 +22,7 @@ marks. It has one name however often it is queued (`queue_review`).
 | the review cannot be queued | 503: the queue delivers again; on the last such delivery the call is marked as one nobody read |
 | a later try (`attempt` from 2) | it writes the records alone, and never queues a review, which has run by then |
 | a later try fails | the next one is queued, after the waits of `READ_WAITS_S`; after the last, logged |
-| nothing reads calls: no reader, the switch off, or a project that is no programme | the review alone, as without this task |
+| nothing reads calls: no reader, or a project that is no programme | the review alone, as without this task |
 
 An account that is gone or inactive and a project gone or closed since the press run nothing at all, as in the review's own
 task. What is on record of the call is not written again, whatever a later reading says (`TutorCallRecord.not_followed`).
@@ -31,7 +31,7 @@ Three public names beside the task on purpose: they are its own arguments and it
 
 Public interface:
     CallReadTask(...)               an instance is a `WorkerTask`
-    CallReads(ask, language, on, bricks=None)    what reads a call; `ask` None: nothing does; `bricks` None: nobody asks for them
+    CallReads(ask, language, bricks=None)    what reads a call; `ask` None: nothing does; `bricks` None: nobody asks for them
         ask(account_id, project, talk, language, count, in_a_hurry) -> Tuple[Mark, ...]     raises when there is no answer
         language(user_id, slug) -> str        the course's, by its English name
     CALL_READ_TASK, CALL_READ_DEADLINE_S
@@ -88,7 +88,6 @@ class CallReads:
 
     ask: Optional[AskMarks]
     language: Callable[[str, str], Awaitable[str]]
-    on: Callable[[], bool]
     bricks: Optional[CallBricks] = None
 
 
@@ -212,7 +211,7 @@ class CallReadTask:
                       course_day(call.path, cutoff) if cutoff is not None else None)
 
     def _read_at_all(self, found: _Found) -> bool:
-        return (self._reads.ask is not None and self._record is not None and self._reads.on() and found.cutoff is not None
+        return (self._reads.ask is not None and self._record is not None and found.cutoff is not None
                 and bool(answers_of(found.text)))
 
     def _everything(self, found: _Found) -> Tuple[str, ...]:

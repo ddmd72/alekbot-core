@@ -23,6 +23,8 @@ covers:
   src/adapters/firestore_project_store.py
   src/adapters/filesystem_project_template_loader.py
   src/adapters/slack/channel_info_adapter.py
+  src/domain/project_fold_pass.py
+  src/services/project_fold_passes.py
   src/agents/project_fold_agent.py
   src/agents/project_keepalive_agent.py
   src/services/project_command_service.py
@@ -479,10 +481,16 @@ runner is `ProjectFoldTask`; its module docstring is the authoritative flow. In 
    `PROJECT_FOLD_TYPE_WRITES=off` keeps the writing off and leaves the stored answer as it is; the request then says `quiet` false. In every
    other project the key leaves the answer before it is stored (`without_type_writes`), and the turns carry nothing new
    (`tests/unit/services/test_project_fold_task_writes.py`).
-   **Such a type may also keep the folded turns** (hook 10, `FoldSideServices.talk_leaves`), to read the talk once more when the fold is
-   over. It is asked between the archive and the cut (`_Applier._talk_leaves`), with every folded turn and the numbers that leave;
-   True: the task does not delete them, the type does. A hook that raises or takes longer than 15 s (`TALK_LEAVES_TIMEOUT_S`) keeps
-   nothing, and the turns are deleted as in every other project.
+   **The passes** (`decisions/project_fold_passes.md`; `domain/project_fold_pass.py`, `services/project_fold_passes.py`). A session may be
+   read for more than the fold's own answer while the cache holds it. After everything of that answer is written, and before the archive
+   and the cut, `ProjectFoldPasses.run` takes the `FoldPass`es the type's policy names, in its order (`gardener.passes`, § 6). Each says what to ask (`requests`), how an answer is
+   read (`read`; a ValueError has it asked again) and where it goes (`write`). A request is the frame's prefix, the history and one request-local
+   message (`ProjectFoldAgent`, `pass_message`), on the frame's model and no other; those of one pass go out side by side, with the retries and the 80% rule of step 4.
+   Requests and answers are stored with the pending fold (`folds/pending/requests/{pass}.{n}`), so a delivery after a crash asks only what is
+   not settled, and `write` may be called again with the same answers. A pass never holds the cut: no answer, a step over 120 s
+   (`PASS_STEP_TIMEOUT_S`) or under one call's time left is an ERROR of the log. Only a fold that is no longer the pending one ends the delivery.
+   After the cut the type is told (hook 10, `FoldSideServices.after_cut`); one that raises or takes over 15 s (`AFTER_CUT_TIMEOUT_S`) is logged, and the turns are deleted. A project whose type has no pass asks nothing
+   and stores nothing new (`tests/unit/services/test_project_fold_passes.py`, `tests/unit/agents/test_project_fold_agent_pass.py`).
 4. `apply_fold` merges and checks (`dropped_headings`: every module section heading the composed template no longer
    holds, `ProjectPackages.module_headings`, so a detached module's sections leave `state.md` here and their ids are
    not counted as vanished). The heavy call is asked again only from the cache
@@ -692,10 +700,11 @@ are stored on its record, so a project created before keeps exactly the modules 
 
 **A type's policy** is the optional `policy:` of its `template.yaml` (`src/domain/project_policy.py`, `TypePack.policy`;
 it is no part of the composed template): the rules of what runs how in the type's projects, asked for with
-`ProjectPackages.policy(type)`. Its one rule, `first_try`, names an execution setting for the first try of a background
+`ProjectPackages.policy(type)`. Its rule `first_try` names an execution setting for the first try of a background
 work (`BackgroundWork`: `call_review`, `call_reading`, `plan_check`); a work not named, and every later try, runs on the
 project's own setting. Chat turns and the fold are always on that setting, since they read the cached prefix. Learning
-names the first two works; Goal and Area write no policy
+names the first two works. Its rule `gardener` says what the fold does beside its files: `passes` (names, in order; one the program has not stops the
+start, `build_project_fold`) and `writes_records` (hook 9). Learning has `lesson_marks` and writes; Goal and Area write no policy
 ([`decisions/project_type_policy.md`](../../04_solution_strategy/decisions/project_type_policy.md)).
 
 The procedure is written in two layers. `src/skills/projects/common/SKILL.md` (`ProjectPackages.common_text`; the
@@ -1081,7 +1090,7 @@ RFC "Delta as built (2026-12-03, per-project spend, S6)". Display only: no cap, 
    context's `project_run_slug` names (set by `notify` whenever it runs a project's own work, § 12), else None.
    `ProjectFoldAgent` and
    `ProjectKeepaliveAgent` override it (the payload's slug, the context's user; `fold`, `keepalive`), as do the coaching
-   one-call agents (`plan_check`, `talk_read`).
+   one-call agents (`plan_check`, `talk_read`) and a request of a pass (the kind the pass names).
 2. **Inheritance.** A tag already current is kept: a specialist delegated from a project turn (awaited inline, or
    gathered: a Task copies the context) records under the turn's tag whatever its own context says, and the scope's
    `reset` keeps an inline execution's tag from leaking to its caller. Every turn in the project's history carries the
@@ -1838,8 +1847,8 @@ parts. What lives where in it: [Learning's engineering map](../coaching_learning
   failed gets a new try). Then it is uploaded in the project's channel (`notify_file_bytes`; nothing posted is 502
   `failed`, and the kept file is taken back, `WorkspaceService.delete_background`, so the next press posts it; a file
   that cannot be taken back is alerted), and one `tutor_call_review` worker task is queued
-  (`docs/07_deployment/SCHEDULERS.md`; dedup key `<user>:<path>`); for a call of a coaching programme, while
-  `COACHING_TALK_READ` is on, `coaching_call_read` is queued in its place and queues the review after it. Each place answers in seconds: the wait, the write,
+  (`docs/07_deployment/SCHEDULERS.md`; dedup key `<user>:<path>`); for a call of a coaching programme
+  `coaching_call_read` is queued in its place and queues the review after it. Each place answers in seconds: the wait, the write,
   the upload and the enqueue run shielded from a disconnecting page or relay, so a cut never leaves a kept call unposted
   or a posted one unreviewed; the review, which takes minutes, never runs in a route (Cloud Run throttles the CPU once a
   response is sent). A file that could not be kept (the write raised, or the name holds another file) is still posted,

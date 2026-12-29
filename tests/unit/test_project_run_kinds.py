@@ -78,9 +78,10 @@ RUN_KINDS: Dict[str, Row] = {
     "src/services/project_session_target.py::ProjectSessionTarget.append_background::write:append_background_turn": Row(
         "notify", "any", True, "the forward of notify's background turn"),
     # -- the fold and the keep-alive re-send the stored frame: the owner turn's or a posted background run's --------
-    "src/agents/project_fold_agent.py::ProjectFoldAgent._fold::frame:get_request_frame": Row(
-        "fold", "project_fold", True, "sends the stored frame: system, tools, schema, model and thinking unchanged; "
-        "its cache writes are short, as no talk follows it"),
+    "src/agents/project_fold_agent.py::ProjectFoldAgent._session::frame:get_request_frame": Row(
+        "fold", "project_fold", True, "the fold's own call and each request of a pass send the stored frame: system, tools, "
+        "schema, model and thinking unchanged, the same turns and one message of their own, and store no turn; "
+        "their cache writes are short, as no talk follows them"),
     "src/agents/project_keepalive_agent.py::ProjectKeepaliveAgent._ping::frame:get_request_frame": Row(
         "keep_alive", "project_keepalive", True, "re-sends the stored frame up to the words of the turn it belongs to"),
     "src/services/project_session_service.py::ProjectSessionService.get_request_frame::frame:get_request_frame": Row(

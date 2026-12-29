@@ -32,10 +32,10 @@ def _label(id_, mark, skill="writing", **fields):
     return value(f"v-{id_}", "learning:item_label", {"value": mark, **fields}, on=BEFORE, key=f"{id_}:{skill}")
 
 
-def _asked(*values, labels=(), answers=(), lesson=True, read_apart=True, on=1):
+def _asked(*values, labels=(), answers=(), lesson=True, on=1):
     of = replace(talk(("toy uno", "Good."), ("toy dos", "Good.")), facts=facts(LANGUAGE, *values), evidence=tuple(answers),
                  on_record={on: tuple(answers)})
-    return [i for call in brick_calls(of, THINGS, Shelf(tuple(labels), read_apart=read_apart), {1}, lesson) for i in call.ids]
+    return [i for call in brick_calls(of, THINGS, Shelf(tuple(labels)), {1}, lesson) for i in call.ids]
 
 
 def test_a_lesson_asks_of_the_border_and_the_half_level_after_it():
@@ -76,13 +76,11 @@ def test_a_known_brick_missed_since_its_label_is_asked_where_nobody_else_can_low
     known = (_label("G2", "known_paper"), _label("H2", "known_paper"))
     asked = _asked(_level("A2"), labels=known, answers=missed, lesson=lesson)
     assert "G2" in asked and "H2" not in asked
-    assert "G2" not in _asked(_level("A2"), labels=known, answers=missed, lesson=lesson, read_apart=False)
 
 
 def test_a_known_brick_whose_check_is_due_is_asked_whatever_its_half_level():
     due, later = (_label(id_, "known_paper", next_check=on) for id_, on in (("G0", DAY), ("H0", DAY + timedelta(days=1))))
     assert _asked(_level("A2"), labels=(due, later, _label("G2", "known_use", next_check=BEFORE))) == ["G0", "G2", "H2", "G3", "H3"]
-    assert _asked(_level("A2"), labels=(due,), read_apart=False) == ["G2", "H2", "G3", "H3"]
 
 
 # ----------------------------------------------------------------------------- the day it is asked again

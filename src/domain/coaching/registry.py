@@ -7,7 +7,7 @@ empty. The registry maps a package id to `ProjectType` only at the host edge, so
 This module holds the registry and its entry, one concept, waiving the one-public-class rule (RFC §4.1).
 
 Public interface:
-    TypeRegistration(descriptor, assets)    what composition hands in for one type
+    TypeRegistration(descriptor, assets, writes_records=False)    what composition hands in for one type
     RegisteredType(descriptor, switches)
     CoachingRegistry.build(registrations) -> CoachingRegistry
     registry.entry(package), registry.is_coaching(package), registry.problems(), registry.descriptors()
@@ -29,12 +29,14 @@ from .validation import TypeAssets, descriptor_problems
 class TypeRegistration:
     descriptor: TypeDescriptor
     assets: TypeAssets = TypeAssets()
+    writes_records: bool = False        # the type's policy (`Gardener.writes_records`): its fold writes to its records
 
 
 @dataclass(frozen=True)
 class RegisteredType:
     descriptor: TypeDescriptor
     switches: Switches
+    writes_records: bool = False
 
 
 class CoachingRegistry:
@@ -57,7 +59,7 @@ class CoachingRegistry:
             except TypeError as exc:
                 problems.append(f"{package}: policy override refused: {exc}")
                 switches = Switches()
-            entries[package] = RegisteredType(reg.descriptor, switches)
+            entries[package] = RegisteredType(reg.descriptor, switches, reg.writes_records)
         return cls(entries, tuple(problems))
 
     def entry(self, package: str) -> RegisteredType:
@@ -71,8 +73,8 @@ class CoachingRegistry:
         return frozenset(package for package, entry in self._entries.items() if entry.descriptor.hints_stay)
 
     def writes_at_fold(self) -> FrozenSet[str]:
-        """The packages that declare it (`TypeDescriptor.writes_at_fold`)."""
-        return frozenset(package for package, entry in self._entries.items() if entry.descriptor.writes_at_fold)
+        """The packages whose policy says so (`TypeRegistration.writes_records`)."""
+        return frozenset(package for package, entry in self._entries.items() if entry.writes_records)
 
     def own_room(self) -> FrozenSet[str]:
         """The packages that declare it (`TypeDescriptor.own_room`)."""

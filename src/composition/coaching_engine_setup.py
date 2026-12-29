@@ -21,8 +21,7 @@ reader (hook 1's summary and `client/`), the kernel's after-write dispatch and t
 | `deadline_seconds` | the tick's enqueue deadline: the REMINDER kind's (the day message is a reminder-kind run) |
 | `plan_runs` | the plan run's queue (`PlanRunQueue`, §5.4.8), shared by hook 1, the plan check, the day task and its own runner; None without a task queue: the chat plans |
 | `kept_texts` | the texts closed sittings keep until code gives them (`KeptTexts`, §5.4.9), shared by whoever writes one (the fold's end) and its own runner; None without a task queue: none is asked for |
-| `talk_reads` | hook 10 and the queue of the talks read after their fold (`TalkReadQueue`, §5.7), shared by the fold, the reading's own runner, and the plan run's queue, which asks it whether a sitting is still to be read; None without a task queue: no talk is kept |
-| `programmes` | the graph's one programme reader, for that runner |
+| `programmes` | the graph's one programme reader, for the bricks of a call (`tutor_call_setup.build_call_bricks`) |
 
 The kernel's write service queues each pending plan check on the task queue (`PlanCheckQueue`, §5.3.6 item 2; no
 queue: the check is written and nothing runs it); the `coaching_plan_check` runner is built from the engine's parts and
@@ -33,18 +32,20 @@ reads and holds nothing (no project is a registered type's).
 """
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
-from typing import Any, Awaitable, Callable, Mapping, NamedTuple, Optional
+from typing import Any, Awaitable, Callable, Mapping, NamedTuple, Optional, Tuple
 
+from ..domain.coaching.client_day import client_day
 from ..domain.coaching.extension.fold import TypeFold
 from ..domain.coaching.extension.services import TypeServices
 from ..domain.coaching.registry import CoachingRegistry
 from ..domain.coaching.run import CoachingRun
 from ..domain.coaching.write_call import WriteAnswer
 from ..domain.coaching_types.learning.lesson_sheet import CallsOf
-from ..domain.coaching_hooks import ProjectRunHooks, ReminderFireHook, joined_run_hooks
+from ..domain.coaching_hooks import AfterCutHook, FoldMoment, FoldWritesHook, ProjectRunHooks, ReminderFireHook, joined_run_hooks, no_after_cut
 from ..domain.notification_kind import NotificationKind
+from ..domain.project import Project
+from ..domain.project_fold_pass import FoldPass
 from ..infrastructure.notification_sla import dispatch_deadline_s
-from ..infrastructure.project_flags import talk_read_enabled
 from ..ports.coaching_store_port import CoachingStorePort
 from ..ports.user_repository import UserRepository
 from ..ports.workspace_store_port import WorkspaceStorePort
@@ -58,7 +59,9 @@ from ..services.coaching.plan_run_queue import PlanRunQueue
 from ..services.coaching.programme_reader import ProgrammeReader
 from ..services.coaching.reminder_gate import ReminderGate
 from ..services.coaching.status_mirror import StatusMirror
-from ..services.coaching.talk_read_queue import TalkReadQueue
+from ..services.coaching.talk_archive import ArchiveText
+from ..services.coaching.talk_pass import TalkPass
+from ..services.coaching.unread_sittings import UnreadSittings
 from ..services.coaching_types.learning.words_ledger_service import WordsLedgerService
 from ..services.project_command_service import ProjectCommandService
 from .coaching_setup import (ServicesDeps, build_coaching_services, build_words_ledger, coaching_folds, coaching_kernel,
@@ -80,7 +83,6 @@ class CoachingEngine:
     kept_texts: Optional[KeptTexts] = None
     folds: Mapping[str, TypeFold] = field(default_factory=dict)
     fold_ends: Optional[FoldEnds] = None
-    talk_reads: Optional[TalkReadQueue] = None
     programmes: Optional[ProgrammeReader] = None
 
 
@@ -119,8 +121,8 @@ def build_coaching_wiring(basis: ProjectBasis, reads: CoachingReads, projects: P
     stand (`tutor_call_setup.build_kept_calls`)."""
     registry, store = basis.coaching_registry, basis.coaching_store
     deadline = dispatch_deadline_s(NotificationKind.REMINDER)       # the day message and the plan run are such runs
-    talk_reads = TalkReadQueue(task_queue, store, registry, reads.folds, talk_read_enabled) if task_queue is not None else None
-    plan_runs = PlanRunQueue(task_queue, store, deadline, unread=talk_reads.unread) if task_queue is not None and talk_reads is not None else None
+    unread = UnreadSittings(store, reads.folds).unread
+    plan_runs = PlanRunQueue(task_queue, store, deadline, unread=unread) if task_queue is not None else None
     kept_texts = KeptTexts(task_queue, store) if task_queue is not None else None
     kernel = coaching_kernel(registry, store, reads.services, reads.reader,
                              passport_writer=commands.passport_status_writer if commands is not None else None,
@@ -135,6 +137,31 @@ def build_coaching_wiring(basis: ProjectBasis, reads: CoachingReads, projects: P
                             gate=ReminderGate(projects.store, users, store, registry).decide,
                             deadline_seconds=deadline, write=kernel.write, plan_runs=plan_runs, kept_texts=kept_texts,
                             folds=reads.folds, programmes=reads.reader,
-                            talk_reads=talk_reads,
                             fold_ends=FoldEnds(store, kernel.sittings, kept_texts.keep if kept_texts is not None else None))
     return CoachingWiring(hooks, engine)
+
+
+def plan_after_cut(registry: CoachingRegistry, plan_runs: Optional[PlanRunQueue]) -> AfterCutHook:
+    """Hook 10 (`domain/coaching_hooks.py`) for the coaching types: the plan of a programme that waited for the talk to be read is asked
+    for once it is folded. None for `plan_runs` (no task queue): the chat plans."""
+    if plan_runs is None:
+        return no_after_cut
+    queue = plan_runs
+
+    async def after_cut(user_id: str, project: Project, moment: FoldMoment) -> None:
+        if not registry.is_coaching(project.template):
+            return
+        day = client_day(moment.now, moment.zone, registry.entry(project.template).switches.day_cutoff_hour)
+        await queue.after_fold(user_id, project.slug, project.template, project.session.generation, day,
+                               project.session.active_from_seq)
+
+    return after_cut
+
+
+def coaching_fold_passes(engine: CoachingEngine, reader: ProgrammeReader, writes: FoldWritesHook,
+                         archive: ArchiveText) -> Tuple[FoldPass, ...]:
+    """What else the fold can go over a coaching project's session for (`domain/project_fold_pass.py`); one more pass is one more
+    entry. Which of them a type has, and in what order, its policy says (`domain/project_policy.py`). `writes`: hook 9, the
+    fold's own writer. Built also with no type registered: a policy names it then too, and it asks nothing of a project whose
+    type has no half of the fold."""
+    return (TalkPass(engine.store, engine.registry, reader.read, engine.folds, archive, writes),)

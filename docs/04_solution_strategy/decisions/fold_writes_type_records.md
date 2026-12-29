@@ -2,8 +2,8 @@
 
 **Status:** Built; in use since Learning is registered (COACHING_PLATFORM_RFC, P18). Superseded in part by
 [fold_puts_the_record_right.md](fold_puts_the_record_right.md): the fold also corrects what is on record and sets values its
-type names, and has 120 seconds for it. Amended 2026-12-27: a type may have a finished sitting read once more after the fold
-("Amendment" below)
+type names, and has 120 seconds for it. Its amendment of 2026-12-27 (a second reading after the fold) is superseded by
+[project_fold_passes.md](project_fold_passes.md)
 **Date:** 2026-12-24
 Human docs: docs/05_building_blocks/coaching/README.md
 Technical map: docs/05_building_blocks/project_channels/ENGINEERING.md (§ 4, § 17), docs/05_building_blocks/coaching/ENGINEERING.md ("What the fold writes"), docs/05_building_blocks/coaching_learning/ENGINEERING.md
@@ -62,7 +62,10 @@ to do, but it could only say in Handoff what was missing. It had no way to put i
 - What code cannot see stays the model's judgement: a hint, words pasted without a sign of it, a file other than the
   phrase sheet, and a call nobody sent to the project.
 
-## Amendment (2026-12-27): a second reading after the fold
+## Amendment (2026-12-27): a second reading after the fold (superseded)
+
+**Superseded 2026-12-29 by [project_fold_passes.md](project_fold_passes.md):** the reading is a pass of the fold, before the cut; hook 10 as told
+here, the task, the kept turns and the switch are gone. What stands: one writer, the lessons read too, and what the fold leaves to the reading.
 
 "A run of its own after each sitting" was rejected above for its price and its second judgement. The owner takes it up for the
 sittings a type names: the fold has the project's files to keep and is not asked to go through a sitting form by form.

@@ -55,10 +55,8 @@ class TypeDescriptor:
     # Whether the hints of a run stay in the talk beside their turn until the fold (`domain/turn_hints.py`), and the
     # current turn's say so in their heading. False: a hint lives in the request of its run alone.
     hints_stay: bool = False
-    # Whether the fold of a project's talk may write to the type's records (`extension/fold.py`), and a stored turn keeps
-    # for it whether the client's words were typed. False: the fold writes files alone.
-    writes_at_fold: bool = False
-    # The attributes such a fold may set or add to, beside evidence: what a talk shows and its reader may judge. Where the
+    # The attributes a fold that writes to the type's records (the type's policy says whether, `domain/project_policy.py`) may set
+    # or add to, beside evidence: what a talk shows and its reader may judge. Where the
     # programme stands, its plans and what was agreed are never among them.
     fold_sets: Tuple[str, ...] = ()
     # Whether the type's runs are a room of their own: Smart then sends the short start prompt, one for every run of the

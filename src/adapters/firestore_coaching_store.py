@@ -13,7 +13,7 @@ Layout (§5.2.2), under the project record `{prefix}projects/{user_id}:{slug}` (
 | `coaching_code_pack_copies/{pc-N}/parts/{part}` | a copy's parts (`part`, `records`: maps as the type gave them), written with the copy, create-only |
 | `coaching_code_day_claims/{yyyy-mm-dd}` | the day claim, its forward-only states |
 | `coaching_current/{attribute}`, `coaching_current/{attribute}/keys/{key}` | the projection: the values in force, the anchors and `due`, the day a value falls due (one document per attribute, per key for `keyed: open`) |
-| `coaching_current/_latest_evidence`, `_pointer`, `_claims`, `_mirror`, `_plan_run`, `_talk_read` | the small documents |
+| `coaching_current/_latest_evidence`, `_pointer`, `_claims`, `_mirror`, `_plan_run` | the small documents |
 | `coaching_current/_exit_plan`, `_exit_sitting`, `_last_note` | the record kinds' anchors per step: the exits (the plan record, a sitting's close) and the newest note (a coaching call the step at work follows) |
 | `coaching_current/_ids/counters/{counter}` | an id counter (`next`): a record kind's value, or a list attribute's key |
 
@@ -77,15 +77,13 @@ from ..domain.coaching.store_calls import (COMMIT_KINDS, Appended, CoachingRecor
                                            CommitWrites, Committed, MirrorMark, Page, PointerMark, ProjectionRead,
                                            allowed_claim_move, new_sitting_problem, sitting_change_problem)
 from ..domain.coaching.store_schema import StoreSchema
-from ..domain.coaching.talk_read import TalkReadMark
 from ..domain.project import project_record_id
-from ..ports.coaching_store_port import Apply, Change, CoachingStorePort, MoveRun, MoveTalk
+from ..ports.coaching_store_port import Apply, Change, CoachingStorePort, MoveRun
 from ..utils.logger import logger
 from ..utils.firestore_transaction import run_transaction
 
 VALUES_COLLECTION = RECORD_COLLECTIONS[RecordKind.VALUE]     # `history`'s collection: the one composite (§5.2.5)
 LATEST_EVIDENCE, POINTER, CLAIMS, MIRROR, PLAN_RUN = "_latest_evidence", "_pointer", "_claims", "_mirror", "_plan_run"
-TALK_READ = "_talk_read"
 _INT64 = 2 ** 63
 CLASSES: Mapping[RecordKind, type] = {
     RecordKind.VALUE: ValueRecord, RecordKind.EVIDENCE: EvidenceRecord, RecordKind.NOTE: NoteRecord,
@@ -459,19 +457,6 @@ def _plan_run(raw: Optional[Mapping[str, Any]]) -> Optional[PlanRunMark]:
         return mark
     except Unreadable as exc:
         logger.warning("[CoachingStore] the plan run's mark does not read: %s", exc)
-        return None
-
-
-def _talk_read(raw: Optional[Mapping[str, Any]]) -> Optional[TalkReadMark]:
-    """The stored mark of the talk to be read. One this version cannot read reads as none, and is an error: the turns it
-    names are kept for nobody."""
-    if raw is None:
-        return None
-    try:
-        mark: TalkReadMark = _dataclass(TalkReadMark, raw)
-        return mark
-    except Unreadable as exc:
-        logger.error("[CoachingStore] the mark of the talk to be read does not read: %s", exc)
         return None
 
 
@@ -1119,25 +1104,6 @@ class FirestoreCoachingStore(CoachingStorePort):
 
         moved: Optional[PlanRunMark] = await run_transaction(self._db, _move, what="coaching move plan run")
         logger.info("[CoachingStore] %s:%s plan run: %s", user_id[:8], slug, moved.state if moved is not None else "stays")
-        return moved
-
-    # -- the mark of the talk to be read
-
-    async def talk_read(self, user_id: str, slug: str) -> Optional[TalkReadMark]:
-        return _talk_read(await self._get(self._current(self._base(user_id, slug)).document(TALK_READ)))
-
-    async def move_talk_read(self, user_id: str, slug: str, move: MoveTalk) -> Optional[TalkReadMark]:
-        ref = self._current(self._base(user_id, slug)).document(TALK_READ)
-
-        async def _move(transaction: Any) -> Optional[TalkReadMark]:
-            mark = move(_talk_read(await self._get(ref, transaction)))
-            if mark is not None:
-                transaction.set(ref, _to_store(mark))
-            return mark
-
-        moved: Optional[TalkReadMark] = await run_transaction(self._db, _move, what="coaching move talk read")
-        logger.info("[CoachingStore] %s:%s talk read: %s", user_id[:8], slug,
-                    f"{moved.state}, {len(moved.waiting)} waiting" if moved is not None else "stays")
         return moved
 
     # -- the data export

@@ -11,6 +11,15 @@ all, so the way back is a rule of this code and cannot be configured away.
 Chat turns and the fold are not works here: they read the project's one cached prefix, which another model could not
 read, so they are always on the project's own setting.
 
+**What the fold does beside its own answer** (`gardener`). `passes`: what else the session is read for before it is cut, by name and
+in this order (`project_fold_pass.py`); a name the program has no pass for stops the start. `writes_records`: whether the
+fold writes to the type's own records (hook 9 of `coaching_hooks.py`), which needs a half of the type's own in code; which of them
+it may set is the type's vocabulary and stays with it (`TypeDescriptor.fold_sets`). A type that names neither has its files
+folded and nothing else.
+
+Never policy, whatever a type writes here: the files are saved before the cut, a pass that fails never holds the cut, and all of
+it runs on the project's own model over the cached prefix.
+
 Shape (unknown keys refused)::
 
     policy:
@@ -19,9 +28,12 @@ Shape (unknown keys refused)::
           provider: <name>
           tier: <PerformanceTier>
           thinking_effort: <effort>    # optional, one of `THINKING_EFFORTS`; absent: the default of whatever runs it
+      gardener:                        # optional
+        passes: [<name>, ...]          # optional; absent: none
+        writes_records: <bool>         # optional; absent: false
 
 Public interface:
-    BackgroundWork, ProjectPolicy, parse_project_policy
+    BackgroundWork, Gardener, ProjectPolicy, parse_project_policy
     PolicyOf                            (a project's type) -> its policy; `ProjectPackages.policy` is the one that is wired
     default_policy(project_type)        the default for any type, for code that is given no lookup
 """
@@ -47,10 +59,19 @@ class BackgroundWork(str, Enum):
 
 
 @dataclass(frozen=True)
+class Gardener:
+    """What a type's fold does beside its own answer (module docstring)."""
+
+    passes: Tuple[str, ...] = ()
+    writes_records: bool = False
+
+
+@dataclass(frozen=True)
 class ProjectPolicy:
     """The rules of one type (module docstring); without arguments, the default."""
 
     first_try: Mapping[BackgroundWork, ProjectExecutionSetting] = field(default_factory=dict)
+    gardener: Gardener = Gardener()
 
     def execution(self, work: BackgroundWork, first_try: bool, own: ProjectExecutionSetting) -> ProjectExecutionSetting:
         """What this try of `work` runs on in a project whose own setting is `own`."""
@@ -66,7 +87,7 @@ def default_policy(_project_type: str) -> ProjectPolicy:
 
 def parse_project_policy(raw: Any, where: str) -> ProjectPolicy:
     """The `policy:` section (already loaded) at `where`; raises TemplateError naming the first bad field."""
-    section = _fields(raw, where, optional=("first_try",))
+    section = _fields(raw, where, optional=("first_try", "gardener"))
     first_try: Dict[BackgroundWork, ProjectExecutionSetting] = {}
     if "first_try" in section:
         for name, setting in _mapping(section["first_try"], f"{where}.first_try").items():
@@ -75,7 +96,17 @@ def parse_project_policy(raw: Any, where: str) -> ProjectPolicy:
             except ValueError:
                 raise TemplateError(f"{where}.first_try.{name}: must be one of {[w.value for w in BackgroundWork]}") from None
             first_try[work] = _setting(setting, f"{where}.first_try.{name}")
-    return ProjectPolicy(first_try)
+    return ProjectPolicy(first_try, _gardener(section.get("gardener", {}), f"{where}.gardener"))
+
+
+def _gardener(raw: Any, where: str) -> Gardener:
+    given = _fields(raw, where, optional=("passes", "writes_records"))
+    passes, writes = given.get("passes", []), given.get("writes_records", False)
+    if not isinstance(passes, list) or not all(isinstance(name, str) and name for name in passes) or len(set(passes)) != len(passes):
+        raise TemplateError(f"{where}.passes: must be a list of names, each once")
+    if not isinstance(writes, bool):
+        raise TemplateError(f"{where}.writes_records: must be true or false")
+    return Gardener(tuple(passes), writes)
 
 
 def _setting(raw: Any, where: str) -> ProjectExecutionSetting:

@@ -1,5 +1,5 @@
 """The type's half of the fold (COACHING_PLATFORM_RFC §5.7, hooks 8 and 9): what a type that writes its records at the
-fold brings (`TypeDescriptor.writes_at_fold`). Pure shapes.
+fold brings (`writes_records` of its policy, `domain/project_policy.py`). Pure shapes.
 
 The fold reads the whole talk with nothing else to do, so it sees what the tutor meant to note and did not. Its one answer
 may ask for records; code decides. The kernel checks what holds for every type before the type is asked: the turn is one
@@ -24,11 +24,12 @@ The same item may come again, since a stored fold is applied again after a crash
 on record when an observation of the same message, kind, fields and words stands; the type looks at `talk.on_record`
 for its own idea of "the same thing", whoever wrote it, and guards its own ledgers.
 
-**A talk read once more, after the fold** (`ReadsTalk`, hook 10): the fold keeps the project's files and notes a record only
-beside that, so a type may have a finished sitting read by a model that has nothing else to do. The kernel holds the turns,
-makes the calls and writes; the type says which sittings it reads, what the model is asked, which items an answer comes to
-and, once these stand on record, which values follow. Its items go through the same checks as the fold's. The programme plan
-waits for every sitting that is read, unless the type says for which it does (`PlanAwaitsReading`).
+**A talk gone over once more** (`ReadsTalk`): the fold's own answer keeps the project's files and notes a record only beside
+that, so a type may have a finished sitting read for one thing alone, by a pass of the fold (`domain/project_fold_pass.py`; the
+kernel's: `services/coaching/talk_pass.py`), while the session still stands in the provider's cache. The kernel finds the turns and
+writes; the type says which sittings it reads, what the model is asked, which items an answer comes to and, once these stand on
+record, which values follow. Its items go through the same checks as the fold's. The programme plan waits for every sitting that is
+read, unless the type says for which it does (`PlanAwaitsReading`).
 
 Public interface:
     FoldTurn, FoldWrite                       the hooks' shapes (`domain/coaching_hooks.py`)
@@ -40,8 +41,9 @@ Public interface:
     result_of(answer) -> FoldResult           what the coaching tool's answer to one item came to
     TypeFold                                  the protocol a type's services package implements
     KeepsGaps                                 what one that counts gaps implements beside it
-    TalkReading(sittings, numbers), TalkRequest(text, name, given)
-    ReadsTalk                                 what one that has a finished talk read by a model implements beside it
+    TalkReading(sittings, numbers)
+    PassRequest                               one request of a pass (`domain/project_fold_pass.py`)
+    ReadsTalk                                 what one that has a finished talk gone over once more implements beside it
     PlanAwaitsReading, plan_awaits(half, sitting)      which of the sittings read the programme plan waits for
 """
 from __future__ import annotations
@@ -52,6 +54,7 @@ from typing import Any, Awaitable, Callable, FrozenSet, Mapping, Optional, Proto
 
 from ...coaching_hooks import FoldTurn as FoldTurn
 from ...coaching_hooks import FoldWrite as FoldWrite
+from ...project_fold_pass import PassRequest as PassRequest
 from ..bound_programme import BoundProgramme
 from ..facts import Facts
 from ..records import EvidenceRecord, SittingRecord
@@ -177,47 +180,39 @@ class KeepsGaps(Protocol):
 @dataclass(frozen=True)
 class TalkReading:
     """What of a `FoldTalk` is read now. `sittings`: the ones the type reads (`ReadsTalk.reads_sitting`) that turns of
-    `numbers` belong to, the oldest first. `numbers`: the turns of these sittings nobody has read yet: they alone can carry a
-    quote. Every other turn of the talk is there to be understood by: what was said around the sitting, what an earlier
-    reading has read, and the day's earlier words out of the archive (no `id`, not `typed`)."""
+    `numbers` belong to, the oldest first. `numbers`: the turns of these sittings that this fold folds for the first time: they
+    alone can carry a quote. Every other turn of the talk is there to be understood by: what was said around the sitting, what the
+    fold before kept in the session and had read, and the day's earlier words out of the archive (no `id`, not `typed`)."""
 
     sittings: Tuple[SittingRecord, ...]
     numbers: FrozenSet[int]
 
 
-@dataclass(frozen=True)
-class TalkRequest:
-    """One call of the model: the `text` it reads, a name for the log ("1 of 2"), and `given`, what the type's own reader is to
-    be told beside the text, by that reader's names; the kernel looks into neither. The calls of one reading are made side by
-    side, and nothing is written until every one has answered."""
-
-    text: str
-    name: str = ""
-    given: Mapping[str, Any] = field(default_factory=dict)
-
-
 @runtime_checkable
 class ReadsTalk(Protocol):
-    """In the order the kernel asks. It may ask all of it again after a crash or a call that gave no answer, so each method
+    """In the order the kernel asks. What was asked and answered is stored, so after a crash it goes on from `items`: each method
     answers from what it is given and from the records, and writes nothing itself."""
 
     def reads_sitting(self, sitting: SittingRecord) -> bool:
         """Whether a talk is read for this sitting. Asked at the fold too, so it reads nothing but the record."""
 
-    async def requests(self, talk: FoldTalk, reading: TalkReading) -> Tuple[TalkRequest, ...]:
-        """The calls to make, one answer each; none: there is nothing to ask, and the talk counts as read."""
+    async def requests(self, talk: FoldTalk, reading: TalkReading) -> Tuple[PassRequest, ...]:
+        """The calls to make, one answer each, side by side; none: there is nothing to ask. The model has the session before it, as the
+        project's own turns saw it: a request says which of its messages are read, never the talk over again."""
 
-    def items(self, talk: FoldTalk, reading: TalkReading, request: TalkRequest,
+    def check_answer(self, answer: Mapping[str, Any]) -> None:
+        """Raises ValueError, in words the model can act on, for an answer (a JSON object) that has no shape of one."""
+
+    def items(self, talk: FoldTalk, reading: TalkReading, request: PassRequest,
               answer: Mapping[str, Any]) -> Tuple[FoldWrite, ...]:
-        """What the answer (a JSON object, as the model gave it) to `request` asks to be written: items that rest on a turn
-        of `reading.numbers`; the kernel drops any other. Each comes back through `TypeFold.write`. An answer that has no
-        shape of one raises ValueError: it counts as no answer, and the talk is read again later."""
+        """What the answer to `request`, one `check_answer` took, asks to be written: items that rest on a turn of
+        `reading.numbers`; the kernel drops any other. Each comes back through `TypeFold.write`."""
 
-    async def labels(self, talk: FoldTalk, reading: TalkReading, requests: Tuple[TalkRequest, ...],
+    async def labels(self, talk: FoldTalk, reading: TalkReading, requests: Tuple[PassRequest, ...],
                      answers: Tuple[Mapping[str, Any], ...]) -> Tuple[FoldWrite, ...]:
-        """The values that follow, once every item has been written or refused (`answers` in the order of `requests`): `talk` is read anew, so its `evidence` and
-        `on_record` hold what the items came to. Items that name what is on record (`FoldWrite.record`), written like the
-        others; the same input gives the same items."""
+        """The values that follow, once every item has been written or refused (`answers` in the order of `requests`; a request
+        without an answer is not among them): `talk` is read anew, so its `evidence` and `on_record` hold what the items came to.
+        Items that name what is on record (`FoldWrite.record`), written like the others; the same input gives the same items."""
 
 
 @runtime_checkable

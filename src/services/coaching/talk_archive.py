@@ -1,5 +1,5 @@
 """The turns of a day that an earlier fold took out of the session, read back from the archive (`domain/project_archive.py`),
-for a talk that is read after its fold (`talk_read_task.py`).
+for a talk that is gone over once more at its fold (`talk_pass.py`), and for the day of a call (`day_talk.py`).
 
 A day may be folded more than once, say a talk at noon and a sitting in the evening. What the client had been shown that day
 before they wrote decides whether their words are their own, so without the noon the evening proves nothing. The archive has the

@@ -34,6 +34,7 @@ from src.domain.project import (
     history_order,
     prefix_key,
 )
+from src.domain.project_fold_pass import AskedRequest, PassRequest
 from src.domain.project_mode import ProjectModeEntry
 from src.domain.project_spend import DaySpend, ProjectBillingTag, ProjectSpendKind
 from src.domain.subproject import (
@@ -978,6 +979,48 @@ async def test_abandon_removes_a_fold_nothing_of_which_landed_with_its_records_a
     assert kit.chunks("folds/pending") == {} and kit.db.collection(f"{PROJECTS}/{REC}/folds/pending/paths").docs == {}
     again = await kit.store.save_pending_fold("u1", "demo-project", _full_fold("fold-b"))
     assert again is not None and again.fold_id == "fold-b" and again.paths == {}
+
+
+ASKED = (PassRequest("which topics?", "1 of 2", {"ids": ["a", "b"]}), PassRequest("çãõ 🙂", "2 of 2"))
+
+
+def _request_docs(kit: Kit) -> dict:
+    return kit.db.collection(f"{PROJECTS}/{REC}/folds/pending/requests").docs
+
+
+async def test_what_a_pass_asked_is_stored_once_and_each_answer_beside_it(kit):
+    await _session_of_three(kit)
+    await kit.store.save_pending_fold("u1", "demo-project", _full_fold())
+    where = ("u1", "demo-project", "fold-a")
+    assert await kit.store.fold_requests(*where, "toy") == ()
+    assert await kit.store.save_fold_requests(*where, "toy", ASKED) is True
+    assert await kit.store.save_fold_requests(*where, "other", ASKED[1:]) is True
+    assert await kit.store.save_fold_requests(*where, "toy", ASKED[1:]) is True          # another delivery: the first stands
+    assert await kit.store.fold_requests(*where, "toy") == tuple(AskedRequest(r) for r in ASKED)
+    assert await kit.store.settle_fold_request(*where, "toy", 1, {"topics": ["çãõ"], "deep": [[1], [2]]}) is True
+    assert await kit.store.settle_fold_request(*where, "toy", 0, None) is True
+    assert await kit.store.fold_requests(*where, "toy") == (
+        AskedRequest(ASKED[0], True, None), AskedRequest(ASKED[1], True, {"topics": ["çãõ"], "deep": [[1], [2]]}))
+    assert await kit.store.fold_requests(*where, "other") == (AskedRequest(ASKED[1]),)
+    assert await kit.store.settle_fold_request(*where, "toy", 2, None) is False
+
+
+async def test_the_requests_of_a_pass_live_and_go_with_their_fold(kit):
+    await _session_of_three(kit)
+    await kit.store.save_pending_fold("u1", "demo-project", _full_fold())
+    assert await kit.store.save_fold_requests("u1", "demo-project", "fold-b", "toy", ASKED) is False
+    assert await kit.store.settle_fold_request("u1", "demo-project", "fold-b", "toy", 0, None) is False
+    assert await kit.store.fold_requests("u1", "demo-project", "fold-b", "toy") == ()
+    await kit.store.save_fold_requests("u1", "demo-project", "fold-a", "toy", ASKED)
+    assert len(_request_docs(kit)) == 2
+    assert await kit.store.abandon_pending_fold("u1", "demo-project", "fold-a") is True and _request_docs(kit) == {}
+    await kit.store.save_pending_fold("u1", "demo-project", _full_fold("fold-c"))
+    assert await kit.store.fold_requests("u1", "demo-project", "fold-c", "toy") == ()
+    await kit.store.save_fold_requests("u1", "demo-project", "fold-c", "toy", ASKED)
+    assert await kit.store.commit_cut("u1", "demo-project", SessionCut(
+        fold_id="fold-c", expected_generation=0, active_from_seq=3, kept_seqs=[1], state_snapshot="# S1"))
+    assert _request_docs(kit) == {}
+    assert await kit.store.settle_fold_request("u1", "demo-project", "fold-c", "toy", 0, None) is False
 
 
 async def test_the_cut_stores_the_registry_baseline_per_path_chunked_and_replaces_it_whole(kit_db):

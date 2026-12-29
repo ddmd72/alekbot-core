@@ -19,7 +19,9 @@ Layout under the collection `{prefix}projects`:
   generation's registry baseline), `state/baseline_{sha256(path)[:32]}` (one registry's baseline text, with its `path`
   and the `generation` it belongs to), `folds/pending` (the pending fold's output and base log lines as one JSON text,
   its `run_inputs` and `note_paths`, and `path_docs`: the paths that have a record), `folds/pending/paths/
-  {sha256(path)[:32]}` (one small record per path the fold wrote or skipped), `folds/blocked` (the "cannot fold"
+  {sha256(path)[:32]}` (one small record per path the fold wrote or skipped), `folds/pending/requests/{pass}.{n}` (one
+  request of a pass of the fold and its answer, `given` and `answer` as JSON text; `folds/pending` lists them in
+  `request_docs`, a field a revision without passes does not read), `folds/blocked` (the "cannot fold"
   notices claimed for one generation: `generation`, `kinds`), `frames/last_owner` (the request frame of the last owner
   turn), `frames/prefix` (the generation's prefix frame, with its `prefix_key`: first writer of a key wins), `state/snapshot_<id>` (one child's snapshot of the generation, with its `generation`, chunked like the parent's; written
 by the cut), `usage/summary` (what the project cost, `ProjectSpendRecorder`: `total_usd`, `by_kind.<kind>` and
@@ -41,7 +43,7 @@ import hashlib
 import json
 import secrets
 from datetime import date, datetime, timezone
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from google.cloud import firestore
 from google.api_core.exceptions import NotFound
@@ -51,6 +53,7 @@ from pydantic import ValidationError
 from ..domain.exceptions import ProjectContentTooLarge, ProjectSessionOvertaken
 from ..domain.turn_note import TurnNote, ReplyNote, note_after_reply, note_after_silence
 from ..domain.moment_vocabulary import MODES
+from ..domain.project_fold_pass import AskedRequest, PassRequest
 from ..domain.project_mode import ProjectModeEntry
 from ..domain.project import (
     MAX_CUT_BYTES,
@@ -98,6 +101,7 @@ _FRAME_META = ("owner_seq", "saved_at")
 _PREFIX_KEY = "prefix_key"
 _FOLD_META = ("fold_id", "generation", "active_from_seq", "kept_seqs", "stored_at", "closing")
 _PATHS = "paths"
+_REQUESTS = "requests"
 _BASELINE_PREFIX = "baseline_"
 _TURN_VERSION = "t"                   # a turn's content is written once
 _READ_ATTEMPTS = 2                    # a read overtaken by a replace or delete is made again once
@@ -207,6 +211,10 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
     @staticmethod
     def _path_ref(record: Any, path: str) -> Any:
         return record.collection("folds").document("pending").collection(_PATHS).document(_digest(path)[:32])
+
+    @staticmethod
+    def _request_ref(record: Any, name: str) -> Any:
+        return record.collection("folds").document("pending").collection(_REQUESTS).document(name)
 
     @staticmethod
     def _baseline_ref(record: Any, path: str) -> Any:
@@ -833,6 +841,8 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
             self._put_text(transaction, fold_ref, meta, content, _digest(fold.fold_id), old=old_data)
             for path in (old_data or {}).get("path_docs") or []:     # records a removed fold left behind
                 transaction.delete(self._path_ref(ref, path))
+            for name in (old_data or {}).get("request_docs") or []:
+                transaction.delete(self._request_ref(ref, name))
             return "stored"
 
         outcome: str = await run_transaction(self._db, _save, what="project save pending fold")
@@ -906,6 +916,69 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
             logger.info("[ProjectStore] %s: path record of fold %s refused (not the pending fold)", ref.id, fold_id)
         return recorded
 
+    async def _pending_in(self, transaction: Any, ref: Any, fold_id: str) -> Optional[Dict[str, Any]]:
+        """The document of the pending fold, read in the transaction; None when `fold_id` is not the pending one."""
+        snap = await self._read_record(ref, transaction)
+        fold = await self._fold_ref(ref).get(transaction=transaction)
+        if not snap.exists or snap.to_dict().get("pending_fold_id") != fold_id or not fold.exists:
+            return None
+        data: Dict[str, Any] = fold.to_dict()
+        return data if data.get("fold_id") == fold_id else None
+
+    async def fold_requests(self, user_id: str, slug: str, fold_id: str, name: str) -> Tuple[AskedRequest, ...]:
+        ref = self._ref(user_id, slug)
+        fold = await self._fold_ref(ref).get()
+        data = fold.to_dict() if fold.exists else {}
+        listed = [doc for doc in data.get("request_docs") or [] if doc.rpartition(".")[0] == name]
+        if data.get("fold_id") != fold_id or not listed:
+            return ()
+        found: Dict[int, AskedRequest] = {}
+        async for snap in self._db.get_all([self._request_ref(ref, doc) for doc in listed]):
+            if snap.exists:
+                held = snap.to_dict()
+                answer = held.get("answer")
+                found[int(snap.id.rpartition(".")[2])] = AskedRequest(
+                    PassRequest(held["text"], held["name"], json.loads(held["given"])), bool(held["settled"]),
+                    json.loads(answer) if answer is not None else None)
+        return tuple(found[place] for place in sorted(found))
+
+    async def save_fold_requests(self, user_id: str, slug: str, fold_id: str, name: str,
+                                 requests: Sequence[PassRequest]) -> bool:
+        ref = self._ref(user_id, slug)
+        docs = [f"{name}.{place}" for place in range(len(requests))]
+
+        async def _save(transaction: Any) -> bool:
+            data = await self._pending_in(transaction, ref, fold_id)
+            if data is None:
+                return False
+            listed = list(data.get("request_docs") or [])
+            if any(doc.rpartition(".")[0] == name for doc in listed):
+                return True
+            for doc, request in zip(docs, requests):
+                transaction.set(self._request_ref(ref, doc), {
+                    "text": request.text, "name": request.name, "given": json.dumps(dict(request.given), ensure_ascii=False),
+                    "settled": False, "answer": None})
+            transaction.update(self._fold_ref(ref), {"request_docs": [*listed, *docs]})
+            return True
+
+        saved: bool = await run_transaction(self._db, _save, what="project save fold requests")
+        return saved
+
+    async def settle_fold_request(self, user_id: str, slug: str, fold_id: str, name: str, place: int,
+                                  answer: Optional[Mapping[str, Any]]) -> bool:
+        ref = self._ref(user_id, slug)
+
+        async def _settle(transaction: Any) -> bool:
+            data = await self._pending_in(transaction, ref, fold_id)
+            if data is None or f"{name}.{place}" not in (data.get("request_docs") or []):
+                return False
+            transaction.update(self._request_ref(ref, f"{name}.{place}"), {
+                "settled": True, "answer": json.dumps(dict(answer), ensure_ascii=False) if answer is not None else None})
+            return True
+
+        settled: bool = await run_transaction(self._db, _settle, what="project settle fold request")
+        return settled
+
     async def claim_fold_notice(self, user_id: str, slug: str, fold_id: str, kind: str) -> bool:
         ref = self._ref(user_id, slug)
         fold_ref = self._fold_ref(ref)
@@ -966,9 +1039,12 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
         return abandoned
 
     def _delete_fold(self, writer: Any, ref: Any, fold_ref: Any, data: Dict[str, Any]) -> None:
-        """The pending fold's document, its chunks and its path records (by its manifest: no query in a transaction)."""
+        """The pending fold's document, its chunks, its path records and its passes' requests (by its manifests: no query in
+        a transaction)."""
         for path in data.get("path_docs") or []:
             writer.delete(self._path_ref(ref, path))
+        for name in data.get("request_docs") or []:
+            writer.delete(self._request_ref(ref, name))
         self._delete_chunks(writer, fold_ref, data)
         writer.delete(fold_ref)
 

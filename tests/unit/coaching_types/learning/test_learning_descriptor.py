@@ -18,7 +18,8 @@ from src.domain.coaching.validation import TypeAssets, descriptor_problems
 from src.domain.coaching_types.learning import boxes, steps, vocabulary
 from src.domain.coaching_types.learning.descriptor import PACK_PARTS, descriptor
 from src.domain.moment_vocabulary import MODES, PROJECT_MODES, ContourType
-from src.domain.project_template import TemplateError
+from src.domain.project_policy import ProjectPolicy
+from src.domain.project_template import ProjectType, TemplateError
 from tests.support.invented_pack import replaced, under
 from tests.support.shipped_coaching_types import stored_name_lines
 
@@ -393,3 +394,11 @@ def test_the_types_text_says_to_which_message_a_hint_belongs_since_earlier_ones_
     assert "one placed under an earlier message belongs to that message" in text
     assert "for the current turn" in CURRENT_HEADING
     assert "current turn" not in KEPT_HEADING and "came with the turn above" in KEPT_HEADING
+
+
+def test_the_fold_writes_to_the_records_of_a_type_whose_policy_says_so():
+    assert build_coaching_kernel(PACKAGES, [ENTRY]).writes_at_fold() == {"learning"}
+    package = PACKAGES.types[ProjectType.LEARNING]
+    files_alone = replace(PACKAGES, types={**PACKAGES.types, ProjectType.LEARNING: replace(
+        package, pack=replace(package.pack, policy=ProjectPolicy()))})
+    assert build_coaching_kernel(files_alone, [ENTRY]).writes_at_fold() == frozenset()

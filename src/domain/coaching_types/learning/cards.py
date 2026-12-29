@@ -32,7 +32,7 @@ row says holds, which is within one day.
 | `sound-stays-wrong` | the chat | a sound was missed in speech on three days within eight weeks, last time too | lesson days | it is said right, or let go |
 | `stuck-at-getting-by` | the chat | three things or more are missed again two months after their first miss, and in four weeks with no break and no change of level no new one came | lesson days | a new thing is answered, a level moves, or the old ones come right for four weeks |
 | `time-to-judge` | the chat | the day set for the check of an item has come | lesson days | its label is written that day or later, or the item is let go |
-| `long-unseen` | the chat | an item right the last time has had no answer for six weeks; while lessons are read once more (`lessons_read`), one that a unit's plan names | the lesson days among three | it is answered |
+| `long-unseen` | the chat | an item right the last time has had no answer for six weeks; one that a unit's plan names | the lesson days among three | it is answered |
 | `first-weeks-over` | the chat | it is the evening of the third lesson to the fifth, and nothing is recorded of how it suits them | tonight | a word of it is recorded, or the sixth lesson comes |
 | `looking-back-together` | the chat | two units, a repeated one counted once, were opened and closed, or eight weeks went by, since the course was last gone over or got a new plan | weekly | a review or a change is written (`last_replan`), or a new plan comes into force |
 | `words-but-no-lessons` | the chat; an ordinary day's message | two agreed lessons or more in a row were not held, and words were answered on those days | three days from the second of them, once for a row of them | a lesson is held, or four weeks went by without one |
@@ -60,8 +60,7 @@ them; this module says in which runs and with what sentence.
 
 Public interface:
     CARDS -> the card kinds, by the order of `SIGNAL_CARDS`
-    cards(things, lessons_read=False) -> the same, those that need it completed with what the packs know; `lessons_read`: whether
-                                 lessons are read once more after their fold
+    cards(things) -> the same, those that need it completed with what the packs know
 """
 from __future__ import annotations
 
@@ -211,10 +210,7 @@ class ByItem:
         return self.evaluate(by_item(facts, self.things.mistaken_items(facts)))
 
 
-def cards(things: CourseThings, lessons_read: bool = False) -> Tuple[CardKind, ...]:
-    unseen, kinds = f"{PACKAGE}:{SignalKind.LONG_UNSEEN.value}", CARDS
-    if lessons_read:
-        kinds = tuple(replace(kind, evaluate=answers.planned_unseen) if kind.id == unseen else kind for kind in CARDS)
+def cards(things: CourseThings) -> Tuple[CardKind, ...]:
     new_form, by_thing = f"{PACKAGE}:{SignalKind.NEW_FORM.value}", {f"{PACKAGE}:{kind.value}" for kind in _BY_THING}
     return tuple(replace(kind, evaluate=course.NewForm(things)) if kind.id == new_form
-                 else replace(kind, evaluate=ByItem(kind.evaluate, things)) if kind.id in by_thing else kind for kind in kinds)
+                 else replace(kind, evaluate=ByItem(kind.evaluate, things)) if kind.id in by_thing else kind for kind in CARDS)

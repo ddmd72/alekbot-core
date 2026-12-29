@@ -1,4 +1,4 @@
-"""A type may have more sittings read than its programme plan rests on (`PlanAwaitsReading`, hook 10; COACHING_PLATFORM_RFC §5.4.8,
+"""A type may have more sittings read than its programme plan rests on (`PlanAwaitsReading`; COACHING_PLATFORM_RFC §5.4.8,
 §5.7): the plan waits for those it names, and their reading alone asks for the plan run. Every value is invented."""
 import pytest
 
@@ -25,8 +25,7 @@ async def test_a_plan_does_not_wait_for_a_sitting_its_type_reads_for_another_end
     _awaits(world, False)
     await world.meeting()
     assert await world.is_planned()
-    assert await world.fold() is True                       # read it is all the same
-    await world.reads()
+    await world.fold()                                      # read it is all the same
     assert world.talk.model.calls and world.talk.turns() == []
 
 
@@ -36,9 +35,8 @@ async def test_only_the_reading_a_plan_waits_for_asks_for_its_run(world, answer)
     await world.meeting()
     assert await world.deliver() == WAITS
     _awaits(world, answer)
-    await world.fold()
     asked = len(world.tasks())
-    await world.reads()
+    await world.fold()
     assert len(world.tasks()) == asked + answer
 
 

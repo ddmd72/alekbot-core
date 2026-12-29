@@ -145,8 +145,6 @@ ENQUEUE_PAYLOADS: Dict[str, dict] = {
     "coaching_plan_run": {"user_id": "u1", "slug": "demo-project", "key": "slack:ev-1:1", "look": 1},
     # One look at the text a closed sitting keeps as `KeptTexts` enqueues it, by the sitting's key (COACHING_PLATFORM_RFC §5.4.9).
     "coaching_kept_text": {"user_id": "u1", "slug": "demo-project", "sitting": "2027-03-08:learning:lesson:1"},
-    # One look at a folded talk as `TalkReadQueue` enqueues it, by the fold's key (COACHING_PLATFORM_RFC §5.7, hook 10).
-    "coaching_talk_read": {"user_id": "u1", "slug": "demo-project", "generation": 1, "key": "1", "look": 1, "tries": 0},
     # The reading of a course's sent call as `TutorCallService` enqueues it, before the review (COACHING_PLATFORM_RFC §5.6.2).
     "coaching_call_read": {"user_id": "u1", "slug": "demo-project", "attempt": 1,
                            "path": "projects/demo-project/calls/call-2026-11-02-0900-0a1b2c3d.md"},
@@ -266,8 +264,6 @@ MATRIX: Dict[str, Expect] = {
     "coaching_plan_run": Expect(200, {"skipped": "not_a_running_programme"}),
     # The look at a kept text (§5.4.9): no such sitting is stored, so it posts nothing.
     "coaching_kept_text": Expect(200, {"skipped": "nothing_kept"}, log="2027-03-08:learning:lesson:1: {'skipped': 'nothing_kept'}"),
-    # The reading of a folded talk (§5.7, hook 10): no such project is stored, so it reads nothing and calls no model.
-    "coaching_talk_read": Expect(200, {"skipped": "no_such_programme"}),
     # The reading of a sent call (§5.6.2): no such project is stored, so it reads nothing and queues no review.
     "coaching_call_read": Expect(200, {"status": "skipped"},
                                  log="[CallRead] u1/demo-project: the project is gone or closed; nothing run"),

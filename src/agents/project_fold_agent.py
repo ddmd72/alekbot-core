@@ -1,12 +1,15 @@
 """
-ProjectFoldAgent — the one model call of a project session's fold (docs/10_rfcs/PROJECT_CHANNELS_RFC.md §5.4, §5.5).
+ProjectFoldAgent — the model calls of a project session's fold (docs/10_rfcs/PROJECT_CHANNELS_RFC.md §5.4, §5.5): the fold's own
+answer, and the requests of its passes over the same cached session (decisions/project_fold_passes.md).
 
 Public interface:
     AGENT_TYPE = "project_fold"
     ProjectFoldAgent(config, execution_context, prompt_builder, resolver, user_config, sessions, user_timezone,
                      check=None, monotonic=time.monotonic)
         .process(fold_message(...)) -> AgentResponse     # success: result is a `FoldCallResult`
+        .process(pass_message(...)) -> AgentResponse     # success: result is the answer, a JSON object
     fold_message(user_id, account_id, slug, seqs, blocks=None, live_state=None) -> AgentMessage
+    pass_message(user_id, account_id, slug, seqs, call) -> AgentMessage      # `call`: a `PassCall`
     create_project_fold_agent(...) -> ProjectFoldAgent
 
 Why it is built this way. The idle fold is timed from the owner's last turn alone, shortly before the provider's cache of
@@ -50,6 +53,12 @@ Nothing the fold sends after the cached history is written to the provider's cac
 reads them again, so they go as plain input (1x, cheaper than any write); the request still reads the history at the
 breakpoints the owner's turns wrote.
 
+A request of a pass is the same prefix and one message of its own (`render_pass_message`): it is not told the fold's answer, so
+the requests of a fold need nothing of each other and each reads the prefix the first call read or wrote. The loop is the
+same, retries and their 80% rule included; the judge is the envelope and the pass's own `read`, the budget is the call's. No
+other model serves it, neither another provider's nor a sibling the adapter would step to: that one has no cache of this
+session and is not the one the project runs on. An instance runs one request, as it runs one fold.
+
 It writes nothing (the fold task applies the result) and is never routed: no intent, no manifest entry, not registered
 with the coordinator; `UserAgentFactory.build_project_fold_agent` builds one per fold, bound to the runtime so its
 call is billed under its own agent id and recorded like any other.
@@ -60,13 +69,14 @@ import json
 import secrets
 import time
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
+from typing import TYPE_CHECKING, Any, Callable, Dict, Generic, List, Mapping, Optional, Sequence, Tuple, TypeVar, Union
 
 from ..domain.agent import AgentConfig, AgentIntent, AgentMessage, AgentResponse
 from ..domain.llm import PROMPT_CACHE_BOUNDARY, LLMRequest, LLMResponse, Message, MessagePart, UsageMetadata
-from ..domain.project import ProjectSession, RequestFrame, generation_history, history_order, is_valid_slug
+from ..domain.project import ProjectSession, ProjectTurn, RequestFrame, generation_history, history_order, is_valid_slug
 from ..domain.project_spend import ProjectBillingTag, ProjectSpendKind
 from ..domain.project_fold import FoldOutput, parse_fold_output
+from ..domain.project_fold_pass import PassCall
 from ..domain.project_fold_request import (
     CODE_BLOCKS,
     FOLD_BAD_INPUT,
@@ -82,6 +92,8 @@ from ..domain.project_fold_request import (
     cached_input_share,
     render_fold_correction,
     render_fold_message,
+    render_pass_correction,
+    render_pass_message,
     render_state_body,
     render_turns_block,
     state_block_needed,
@@ -139,6 +151,21 @@ class _Rejected:
     answer: Optional[str]           # the fold text as the model wrote it; None when there was none
 
 
+_Read = TypeVar("_Read")
+
+
+@dataclass(frozen=True)
+class _Asked(Generic[_Read]):
+    """What the loop asks and by what it takes an answer: the request, the call's execution, the judge, the text of a
+    correction, and until when, on the agent's clock, a call may still be made (None: no limit)."""
+    slug: str
+    request: LLMRequest
+    ctx: AgentExecutionContext
+    judge: Callable[[LLMResponse], Union[_Read, _Rejected]]
+    correction: Callable[[_Rejected], str]
+    until: Optional[float]
+
+
 def _nonce() -> str:
     return secrets.token_hex(8)
 
@@ -169,17 +196,23 @@ class ProjectFoldAgent(BaseAgent):
         return bool(message.payload.get("slug")) and bool(message.context.get("user_id"))
 
     def _project_billing_tag(self, message: AgentMessage) -> Optional[ProjectBillingTag]:
-        """The fold is its project's work of kind `fold`: the payload's slug, the context's user."""
+        """The fold is its project's work of kind `fold`, a pass of the kind its call names: the payload's slug, the context's
+        user."""
         user_id, slug = message.context.get("user_id"), message.payload.get("slug")
         if not user_id or not is_valid_slug(slug):
             return None
-        return ProjectBillingTag(user_id=str(user_id), slug=str(slug), kind=ProjectSpendKind.FOLD)
+        call = message.payload.get("call")
+        return ProjectBillingTag(user_id=str(user_id), slug=str(slug),
+                                 kind=call.spend if isinstance(call, PassCall) else ProjectSpendKind.FOLD)
 
     async def execute(self, message: AgentMessage) -> AgentResponse:
         """One fold call. A refusal or invalid answers return a failure whose error starts with a `FOLD_*` code; a
         provider error propagates to `process()` (its transient retry and breaker)."""
         user_id = str(message.context.get("user_id"))
         slug = str(message.payload.get("slug"))
+        call = message.payload.get("call")
+        if isinstance(call, PassCall):
+            return await self._pass(message, user_id, slug, call)
         self._on_agent_start(f"fold {slug}")
         try:
             result = await self._fold(user_id, slug, message.payload)
@@ -192,25 +225,74 @@ class ProjectFoldAgent(BaseAgent):
 
     # -- implementation -------------------------------------------------------------------------------------------
 
+    async def _pass(self, message: AgentMessage, user_id: str, slug: str, call: PassCall) -> AgentResponse:
+        """One request of a pass (module docstring)."""
+        self._on_agent_start(f"fold pass {slug}")
+        started = self._monotonic()
+        try:
+            seqs = _read_seqs(message.payload)
+            session, frame, ctx = await self._session(user_id, slug)
+            key, keys = frame.generation_key, _scrub_keys(frame, session)
+            ctx = ctx.model_copy(update={"fallback_provider": None, "fallback_model_name": None,
+                                         "fallback_provider_name": None})
+            messages = self._messages(session, self._turns(session, seqs), render_pass_message(call.text, key), frame)
+
+            def judge(response: LLMResponse) -> Union[Dict[str, Any], _Rejected]:
+                text: Optional[str] = None
+                try:
+                    data, text = _read_envelope(response, keys)
+                    call.read(data)
+                except _Unreadable as e:
+                    return _Rejected(e.fault, (e.problem,), e.code, e.answer)
+                except ValueError as e:
+                    return _Rejected(FoldAnswerFault.UNREADABLE, (str(e),), "shape_error", text)
+                return data
+
+            answer, usage, calls = await self._ask(_Asked(
+                slug, self._request(frame, messages).model_copy(update={"no_model_fallback": True}), ctx, judge,
+                lambda rejected: render_pass_correction("; ".join(rejected.problems), key, _nonce()),
+                started + call.budget_s))
+        except _FoldFailure as e:
+            self._on_agent_error(e)
+            return AgentResponse.failure(task_id=message.task_id, agent_id=self.agent_id, error=str(e))
+        self._on_agent_success(len(json.dumps(answer, ensure_ascii=False)), usage.total_tokens)
+        return AgentResponse.success(task_id=message.task_id, agent_id=self.agent_id, result=answer,
+                                     metadata={"tokens": usage.total_tokens, "calls": calls})
+
     async def _fold(self, user_id: str, slug: str, payload: Mapping[str, Any]) -> FoldCallResult:
         started = self._monotonic()
         seqs, blocks, live_state = _read_input(payload)
+        session, frame, ctx = await self._session(user_id, slug)
+        instruction = await self._instruction()
+        key, keys = frame.generation_key, _scrub_keys(frame, session)
+        turns = self._turns(session, seqs)
+        messages = self._messages(session, turns, self._fold_text(session, turns, blocks, live_state, frame, instruction), frame)
+        (fold, output), usage, calls = await self._ask(_Asked(
+            slug, self._request(frame, messages), ctx, lambda response: self._judge(response, keys),
+            lambda rejected: render_fold_correction(rejected.fault, rejected.problems, key, _nonce()),
+            started + self.config.timeout_ms / 1000 if self.config.timeout_ms is not None else None))
+        return FoldCallResult(fold=fold, output=output, frame_owner_seq=frame.owner_seq,
+                              frame_generation=frame.generation, usage=usage, calls=calls)
+
+    async def _session(self, user_id: str, slug: str) -> Tuple[ProjectSession, RequestFrame, AgentExecutionContext]:
+        """What the prefix is made of: the session, the stored request frame, and the execution that reads its cache."""
         frame = await self._sessions.get_request_frame(user_id, slug)
         if frame is None:
             raise _FoldFailure(FOLD_NO_FRAME, f"project {slug} has no stored request frame")
         session = await self._sessions.load_session(user_id, slug)
         if session is None:
             raise _FoldFailure(FOLD_NO_PROJECT, f"project {slug} not found")
-        ctx = self._execution(session, frame)
-        instruction = await self._instruction()
-        key = frame.generation_key
-        messages = self._messages(session, seqs, blocks, live_state, frame, instruction, key)
-        request = LLMRequest(
+        return session, frame, self._execution(session, frame)
+
+    def _request(self, frame: RequestFrame, messages: List[Message]) -> LLMRequest:
+        return LLMRequest(
             model_name=frame.model, system_instruction=frame.system_prompt, messages=messages, tools=frame.tools,
             response_schema=frame.response_schema, thinking=frame.thinking_effort, max_tokens=self.MAX_TOKENS,
-            timeout=self.CALL_TIMEOUT_S, turn_key=key, project_layout=True)
-        # The output is scrubbed of the frame's key and, when a cut rotated it since, of the record's current key too.
-        scrub_keys = tuple(dict.fromkeys(k for k in (key, session.project.current_key) if k))
+            timeout=self.CALL_TIMEOUT_S, turn_key=frame.generation_key, project_layout=True)
+
+    async def _ask(self, asked: _Asked[_Read]) -> Tuple[_Read, UsageMetadata, int]:
+        """The answer the judge takes, the usage of every call made and their number; `_FoldFailure` when none is taken."""
+        slug, request, ctx = asked.slug, asked.request, asked.ctx
         usage = UsageMetadata()
         call = f"{ctx.provider_name}/{ctx.model_name}"
         share: Optional[float] = None
@@ -218,11 +300,9 @@ class ProjectFoldAgent(BaseAgent):
         for attempt in range(1, calls + 1):
             response = await self._call_llm(request, attempt, llm_override=ctx.provider, fallback_ctx_override=ctx)
             usage = _add(usage, response.usage_metadata)
-            rejected = self._judge(response, scrub_keys)
+            rejected = asked.judge(response)
             if not isinstance(rejected, _Rejected):
-                fold, output = rejected
-                return FoldCallResult(fold=fold, output=output, frame_owner_seq=frame.owner_seq,
-                                      frame_generation=frame.generation, usage=usage, calls=attempt)
+                return rejected, usage, attempt
             if attempt == 1:
                 share = cached_input_share(response.usage_metadata)
                 if response.served_by_fallback:
@@ -234,7 +314,7 @@ class ProjectFoldAgent(BaseAgent):
                     f"retries exhausted ({attempt} calls); the first call read {_percent(share)} of its input from "
                     f"cache on {call}; the last answer failed: {rejected.summary}"))
             reason = self._no_retry(response, share) if attempt == 1 else None
-            if reason is None and not self._time_for_a_call(started):
+            if reason is None and not self._time_for_a_call(asked.until):
                 reason = NO_RETRY_NO_TIME
             if reason is not None:
                 logger.warning("[ProjectFold] %s: attempt %d rejected (%s); no retry: %s, cached share %s",
@@ -245,7 +325,7 @@ class ProjectFoldAgent(BaseAgent):
             logger.warning("[ProjectFold] %s: attempt %d rejected (%s); asking again, cached share %s",
                            slug, attempt, rejected.summary, _percent(share))
             # The same request grows by the rejected answer and its correction: everything before stays byte-identical.
-            request = request.model_copy(update={"messages": [*request.messages, *self._correction(rejected, key)]})
+            request = request.model_copy(update={"messages": [*request.messages, *self._correction(rejected, asked.correction(rejected))]})
         raise AssertionError("unreachable: the last attempt returns or raises")
 
     def _judge(self, response: LLMResponse, scrub_keys: Sequence[str]
@@ -272,21 +352,17 @@ class ProjectFoldAgent(BaseAgent):
             return NO_RETRY_CACHE_MISS
         return None
 
-    def _time_for_a_call(self, started: float) -> bool:
-        """The agent's own budget, counted from the start of the fold, still holds one call."""
-        if self.config.timeout_ms is None:
-            return True
-        left = self.config.timeout_ms / 1000 - (self._monotonic() - started)
-        return left >= self.CALL_TIMEOUT_S
+    def _time_for_a_call(self, until: Optional[float]) -> bool:
+        """The budget, counted from the start of the fold or of the pass's request, still holds one call."""
+        return until is None or until - self._monotonic() >= self.CALL_TIMEOUT_S
 
     @staticmethod
-    def _correction(rejected: _Rejected, key: str) -> List[Message]:
+    def _correction(rejected: _Rejected, text: str) -> List[Message]:
         """The pair a retry appends: the rejected fold text as the model's message (none when there was no text),
-        then the correction, keyed like the fold message. Both request-local: no later request re-sends them."""
+        then the correction `text`, keyed like the fold message. Both request-local: no later request re-sends them."""
         added: List[Message] = []
         if rejected.answer is not None:
             added.append(Message(role="model", parts=[MessagePart(text=rejected.answer)], request_local=True))
-        text = render_fold_correction(rejected.fault, rejected.problems, key, _nonce())
         added.append(Message(role="user", parts=[MessagePart(text=text)], request_local=True))
         return added
 
@@ -324,38 +400,56 @@ class ProjectFoldAgent(BaseAgent):
             raise _FoldFailure(FOLD_PROMPT_UNAVAILABLE, "the output format token is missing")
         return instruction
 
-    def _messages(self, session: ProjectSession, seqs: Sequence[int], blocks: Dict[str, str],
-                  live_state: Optional[str], frame: RequestFrame, instruction: str, key: str) -> List[Message]:
-        """The folded turns as Smart renders the history, then the one final message."""
+    @staticmethod
+    def _turns(session: ProjectSession, seqs: Sequence[int]) -> List[ProjectTurn]:
+        """The folded turns in the history's order (an owner turn before the turns stored while it ran): the turns block
+        numbers them in the order the model reads them above it, so `keep` and `off_topic` name the turn the model saw."""
         wanted = set(seqs)
-        # In the history's order (an owner turn before the turns stored while it ran): the turns block below numbers
-        # them in the order the model reads them above it, so `keep` and `off_topic` name the turn the model saw.
         turns = history_order([t for t in session.turns if t.seq in wanted])
         missing = sorted(wanted - {t.seq for t in turns})
         if missing:
             raise _FoldFailure(FOLD_TURNS_MISSING, f"turns {missing} are not in the session")
-        # The generation's note opens the history as on every Smart request of it (the cached prefix); it is no turn,
-        # so the turns block below numbers the turns only and the owner's words are read from the turns alone.
-        history = self._inject_timestamps(generation_history(session.project.session.thread, turns))
-        history, neutralised = neutralize_history(history)
-        if neutralised:
-            logger.warning("[ProjectFold] neutralised %d system-tag look-alikes in history", neutralised)
+        return turns
+
+    @staticmethod
+    def _fold_text(session: ProjectSession, turns: Sequence[ProjectTurn], blocks: Dict[str, str], live_state: Optional[str],
+                   frame: RequestFrame, instruction: str) -> str:
+        """The text of the fold's one message."""
         state = session.project.session
         all_blocks: Dict[str, str] = {**blocks, "turns": render_turns_block(turns, state.kept_seqs)}
         if state_block_needed(live_state, session.state_snapshot, frame.generation, state.generation):
             all_blocks["state"] = render_state_body(live_state or "", session.project.slug, _nonce())
-        final = Message(role="user", parts=[MessagePart(text=render_fold_message(instruction, all_blocks, key))])
+        return render_fold_message(instruction, all_blocks, frame.generation_key)
+
+    def _messages(self, session: ProjectSession, turns: Sequence[ProjectTurn], text: str, frame: RequestFrame) -> List[Message]:
+        """The folded turns as Smart renders the history, then the one final message with `text`."""
+        # The generation's note opens the history as on every Smart request of it (the cached prefix); it is no turn,
+        # so the turns block numbers the turns only and the owner's words are read from the turns alone.
+        history = self._inject_timestamps(generation_history(session.project.session.thread, turns))
+        history, neutralised = neutralize_history(history)
+        if neutralised:
+            logger.warning("[ProjectFold] neutralised %d system-tag look-alikes in history", neutralised)
         # The anchor exactly when the frame's turn sent it (a turn the playbook pilot runs sends none).
-        messages = [*history, final]
+        messages = [*history, Message(role="user", parts=[MessagePart(text=text)])]
         messages = sanitize_tool_history(self._inject_user_turn_anchor(messages) if frame.turn_anchor else messages)
-        # The fold message is this request's own: never written to the cache (module docstring).
+        # The last message is this request's own: never written to the cache (module docstring).
         return [*messages[:-1], messages[-1].model_copy(update={"request_local": True})]
 
 
-def _read_input(payload: Mapping[str, Any]) -> Tuple[List[int], Dict[str, str], Optional[str]]:
+def _scrub_keys(frame: RequestFrame, session: ProjectSession) -> Tuple[str, ...]:
+    """An answer is scrubbed of the frame's key and, when a cut rotated it since, of the record's current key too."""
+    return tuple(dict.fromkeys(k for k in (frame.generation_key, session.project.current_key) if k))
+
+
+def _read_seqs(payload: Mapping[str, Any]) -> List[int]:
     seqs = payload.get("seqs")
     if not isinstance(seqs, (list, tuple)) or not seqs or not all(isinstance(s, int) for s in seqs):
         raise _FoldFailure(FOLD_BAD_INPUT, "seqs must be a non-empty list of turn numbers")
+    return list(seqs)
+
+
+def _read_input(payload: Mapping[str, Any]) -> Tuple[List[int], Dict[str, str], Optional[str]]:
+    seqs = _read_seqs(payload)
     blocks = payload.get("blocks") or {}
     if not isinstance(blocks, dict) or not all(isinstance(v, str) for v in blocks.values()):
         raise _FoldFailure(FOLD_BAD_INPUT, "blocks must map block names to text")
@@ -365,13 +459,22 @@ def _read_input(payload: Mapping[str, Any]) -> Tuple[List[int], Dict[str, str], 
     live_state = payload.get("live_state")
     if live_state is not None and not isinstance(live_state, str):
         raise _FoldFailure(FOLD_BAD_INPUT, "live_state must be text")
-    return list(seqs), dict(blocks), live_state
+    return seqs, dict(blocks), live_state
 
 
 def _parse(response: LLMResponse, keys: Sequence[str]) -> Tuple[FoldOutput, Dict[str, Any], str]:
-    """The fold object of one answer, scrubbed of every key in `keys`, and the fold text taken out of full_response;
-    `_Unreadable` when the answer is a working-tool call, full_response holds no fold text or a JSON value instead of
-    text, or the object does not parse.
+    """The fold object of one answer and the fold text (`_read_envelope`); `_Unreadable` also when the object does not parse."""
+    data, text = _read_envelope(response, keys)
+    try:
+        return parse_fold_output(json.dumps(data, ensure_ascii=False)), data, text
+    except ValueError as e:
+        raise _Unreadable(FoldAnswerFault.UNREADABLE, "shape_error", str(e), text) from e
+
+
+def _read_envelope(response: LLMResponse, keys: Sequence[str]) -> Tuple[Dict[str, Any], str]:
+    """The JSON object of one answer, scrubbed of every key in `keys`, and the text taken out of full_response;
+    `_Unreadable` when the answer is a working-tool call, or full_response holds no text, a JSON value instead of text, or no
+    JSON object.
     `extract_structured_response` turns `\\n` escapes inside `full_response` into real line breaks, which leaves them
     raw inside the fold object's strings: `strict=False` reads them back as the line breaks they were written for."""
     calls = response.tool_calls or []
@@ -401,11 +504,7 @@ def _parse(response: LLMResponse, keys: Sequence[str]) -> Tuple[FoldOutput, Dict
         logger.warning("[ProjectFold] scrubbed %d key/tag spellings from the fold output", removed)
     if not isinstance(scrubbed, dict):
         raise _Unreadable(FoldAnswerFault.UNREADABLE, "not_an_object", "the fold text is not a JSON object", text)
-    try:
-        fold = parse_fold_output(json.dumps(scrubbed, ensure_ascii=False))
-    except ValueError as e:
-        raise _Unreadable(FoldAnswerFault.UNREADABLE, "shape_error", str(e), text) from e
-    return fold, scrubbed, text
+    return scrubbed, text
 
 
 def _percent(share: Optional[float]) -> str:
@@ -433,6 +532,13 @@ def fold_message(user_id: str, account_id: Optional[str], slug: str, seqs: Seque
         sender="project_fold_task", recipient=f"{AGENT_TYPE}_agent_{user_id}", intent=AgentIntent.QUERY,
         payload={"slug": slug, "seqs": list(seqs), "blocks": dict(blocks or {}), "live_state": live_state},
         context={"user_id": user_id, "account_id": account_id})
+
+
+def pass_message(user_id: str, account_id: Optional[str], slug: str, seqs: Sequence[int], call: PassCall) -> AgentMessage:
+    """The message the fold task sends for one request of a pass; `seqs`: all the folded turns, as the fold's own call had."""
+    return AgentMessage.create(
+        sender="project_fold_task", recipient=f"{AGENT_TYPE}_agent_{user_id}", intent=AgentIntent.QUERY,
+        payload={"slug": slug, "seqs": list(seqs), "call": call}, context={"user_id": user_id, "account_id": account_id})
 
 
 def create_project_fold_agent(*, user_id: str, execution_context: AgentExecutionContext,

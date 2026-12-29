@@ -459,25 +459,10 @@ class CoachingPlanCheckerConfig:
     max_tokens: int = 64_000
 
 
-# CoachingTalkReaderAgent: one call over a finished sitting's talk and a list of the programme's bricks, run by the
-# coaching_talk_read worker task (never on the chat path), on the project's own execution setting. The bounds are the
-# plan checker's, for the same kind of call.
-@dataclass
-class CoachingTalkReaderConfig:
-    # One model call, at the project's thinking effort.
-    call_timeout_s: int = 1_200
-    # The whole agent run: one call at its full length, and re-asks in the time left.
-    timeout_ms: int = 1_320_000
-    # Retries of an answer that is not the shape: the request again with the answer and what is wrong with it.
-    max_parse_retries: int = 2
-    # The output ceiling, Smart's own: the thinking spends from the same budget.
-    max_tokens: int = 64_000
-
-
 # CoachingCallReaderAgent: one call over the whole text of a call with the voice partner, run by the coaching_call_read worker
-# task (never on the chat path), on the setting its caller gives it. The first try is bounded far below the talk reader:
+# task (never on the chat path), on the setting its caller gives it. The first try is bounded far below the plan checker:
 # the review of the call waits for it, and the learner for the review. A later try has nobody waiting, so its bounds are the
-# talk reader's.
+# plan checker's.
 @dataclass
 class CoachingCallReaderConfig:
     # One model call of the first try, and the whole agent run of it: the re-asks get only the time left.
@@ -551,7 +536,6 @@ FACT_PROFILER = FactProfilerAgentConfig()
 EMAIL_CARD = EmailCardAgentConfig()
 PROJECT_FOLD = ProjectFoldAgentConfig()
 COACHING_PLAN_CHECKER = CoachingPlanCheckerConfig()
-COACHING_TALK_READER = CoachingTalkReaderConfig()
 COACHING_CALL_READER = CoachingCallReaderConfig()
 PROJECT_KEEPALIVE = ProjectKeepaliveAgentConfig()
 DRIVE_TRANSCRIBER = DriveTranscriberAgentConfig()

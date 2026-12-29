@@ -8,7 +8,7 @@ import pytest
 from src.adapters.filesystem_project_template_loader import load_project_packages
 from src.domain.project import ProjectExecutionSetting
 from src.domain.project_composition import parse_type_pack
-from src.domain.project_policy import BackgroundWork, ProjectPolicy, default_policy, parse_project_policy
+from src.domain.project_policy import BackgroundWork, Gardener, ProjectPolicy, default_policy, parse_project_policy
 from src.domain.project_template import ProjectType, TemplateError
 from src.domain.user import PerformanceTier
 from tests.unit.domain.project_type_fixtures import GOAL
@@ -69,10 +69,38 @@ def test_a_malformed_policy_is_refused_by_field_as_part_of_its_pack(raw, message
 def test_the_shipped_learning_type_tries_a_calls_review_and_reading_on_openai_first():
     first = ProjectExecutionSetting(provider="openai", tier=PerformanceTier.PERFORMANCE, thinking_effort="high")
     policy = SHIPPED.policy("learning")
-    assert policy == ProjectPolicy({BackgroundWork.CALL_REVIEW: first, BackgroundWork.CALL_READING: first})
+    assert policy == ProjectPolicy({BackgroundWork.CALL_REVIEW: first, BackgroundWork.CALL_READING: first},
+                                   Gardener(passes=("lesson_marks",), writes_records=True))
     assert policy.execution(BackgroundWork.PLAN_CHECK, True, OWN) == OWN
 
 
 @pytest.mark.parametrize("project_type", [t.value for t in SHIPPED.types if t is not ProjectType.LEARNING] + ["", "toy"])
 def test_any_other_type_and_an_unknown_one_have_the_default(project_type):
     assert SHIPPED.policy(project_type) == ProjectPolicy()
+
+
+# ----------------------------------------------------------------------------- what the fold does beside its own answer
+
+
+def test_a_type_names_the_folds_passes_in_order_and_whether_it_writes_to_the_records():
+    raw = {"gardener": {"passes": ["toy_marks", "toy_notes"], "writes_records": True}}
+    assert parse_project_policy(raw, "pack.policy").gardener == Gardener(("toy_marks", "toy_notes"), True)
+    assert parse_project_policy({"gardener": {}}, "pack.policy").gardener == ProjectPolicy().gardener == Gardener((), False)
+
+
+@pytest.mark.parametrize("raw, message", [
+    (None, "pack.policy.gardener: must be a mapping"),
+    ({"model": "toy"}, "pack.policy.gardener.model: unknown field"),
+    ({"passes": "toy_marks"}, "pack.policy.gardener.passes: must be a list of names, each once"),
+    ({"passes": [5]}, "pack.policy.gardener.passes: must be a list of names, each once"),
+    ({"passes": ["toy_marks", "toy_marks"]}, "pack.policy.gardener.passes: must be a list of names, each once"),
+    ({"writes_records": "yes"}, "pack.policy.gardener.writes_records: must be true or false"),
+])
+def test_a_malformed_gardener_is_refused_by_field(raw, message):
+    with pytest.raises(TemplateError) as caught:
+        parse_type_pack({**copy.deepcopy(GOAL), "policy": {"gardener": raw}})
+    assert str(caught.value) == message
+
+
+def test_the_shipped_learning_type_has_its_lessons_marked_and_its_records_written_at_the_fold():
+    assert SHIPPED.policy("learning").gardener == Gardener(("lesson_marks",), True)
