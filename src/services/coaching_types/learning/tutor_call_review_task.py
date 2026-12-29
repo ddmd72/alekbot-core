@@ -120,7 +120,7 @@ from ....domain.coaching_types.learning.tutor_call_review_texts import (
 from ....domain.coaching_types.learning.vocabulary import CALL_TASK
 from ....domain.local_time import local_date
 from ....domain.project import Project
-from ....domain.project_policy import BackgroundWork, PolicyOf
+from ....domain.project_policy import BackgroundWork, PolicyOf, default_policy
 from ....ports.project_store_port import ProjectStorePort
 from ....domain.user import UserProfile
 from .call_bricks import SentCall
@@ -175,7 +175,7 @@ class TutorCallReviewTask:
                  course_cutoff: Optional[Callable[[str, str], Awaitable[Optional[int]]]] = None,
                  call_record: Optional["TutorCallRecord"] = None, again: Optional[ReviewAgain] = None,
                  recount: Optional[Recount] = None, clock: Callable[[], datetime] = _utc_now,
-                 policy_of: Optional[PolicyOf] = None) -> None:
+                 policy_of: PolicyOf = default_policy) -> None:
         self._users = users
         self._projects = projects
         self._workspace = workspace
@@ -186,7 +186,7 @@ class TutorCallReviewTask:
         self._again = again
         self._recount = recount
         self._clock = clock
-        self._policy_of = policy_of             # None: every run is on the project's own setting
+        self._policy_of = policy_of
         self._reading: Set[str] = set()         # the courses' calls a run reads right now (module docstring, "One run at a time")
 
     async def __call__(self, payload: dict[str, Any], headers: dict[str, Any]) -> Tuple[dict[str, Any], int]:
@@ -267,7 +267,7 @@ class TutorCallReviewTask:
                 late = attempt > MAX_REVIEW_TRIES or mark is not None
                 again = read_late(held, call_day) if late else read_again(held)
             given = {**given, **self._of_course(path, text, day, held, again, marks)}
-        if record is not None and self._policy_of is not None:
+        if record is not None:
             setting = self._policy_of(project.template).execution(
                 BackgroundWork.CALL_REVIEW, attempt == 1 and before == 0, project.execution)
             if setting != project.execution:        # the project's own is what a run without one goes on
