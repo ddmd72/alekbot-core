@@ -42,8 +42,9 @@ A project channel is a chat channel bound to one long piece of work. The same as
 persona, tools, skills and specialists; what changes is how the conversation is kept. While the owner works nothing is
 cut: every message, every tool call and every tool result stays in view. After a quiet spell, or on the owner's
 command, a separate step called the fold condenses the session into the project's own files and starts the next
-session short and in context. Nothing folded away is lost: it moves whole into the project's transcript archive, which
-the assistant can search.
+session short and in context. The fold is the same for every kind of project; a kind may have it go over the session for
+something more before the session is put away, as a language course does to note how each form of the language stands.
+Nothing folded away is lost: it moves whole into the project's transcript archive, which the assistant can search.
 
 What it is not. It is not a second agent with a second memory: the text tutor that tried that was removed in its
 favour. It is not a place where life facts are learned: a project channel never feeds the memory of facts about the
