@@ -69,7 +69,8 @@ def test_a_malformed_policy_is_refused_by_field_as_part_of_its_pack(raw, message
 def test_the_shipped_learning_type_tries_a_calls_review_and_reading_on_openai_first():
     first = ProjectExecutionSetting(provider="openai", tier=PerformanceTier.PERFORMANCE, thinking_effort="high")
     policy = SHIPPED.policy("learning")
-    assert policy == ProjectPolicy({BackgroundWork.CALL_REVIEW: first, BackgroundWork.CALL_READING: first})
+    assert policy == ProjectPolicy({BackgroundWork.CALL_REVIEW: first, BackgroundWork.CALL_READING: first},
+                                   Gardener(passes=("lesson_marks",), writes_records=True))
     assert policy.execution(BackgroundWork.PLAN_CHECK, True, OWN) == OWN
 
 

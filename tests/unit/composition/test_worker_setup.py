@@ -432,7 +432,7 @@ def test_the_fold_runner_knows_the_types_whose_hints_stay_from_the_service_that_
     assert build_worker_tasks(**_deps(object(), project_fold=bundle))["project_fold"]._hints_stay == {"learning"}
 
 
-def test_the_fold_goes_over_the_talks_of_the_types_that_have_a_half_by_the_folds_own_writer_and_tells_the_plan_of_the_cut():
+async def test_the_fold_goes_over_the_talks_of_the_types_that_have_a_half_by_the_folds_own_writer_and_tells_the_plan_of_the_cut():
     from src.composition.application_graph import _project_fold_task
     from src.domain.coaching.registry import CoachingRegistry
     from src.domain.coaching_hooks import no_after_cut
@@ -451,4 +451,9 @@ def test_the_fold_goes_over_the_talks_of_the_types_that_have_a_half_by_the_folds
     [one] = with_half.passes._passes
     assert type(one) is TalkPass and one._write == with_half.writes and with_half.passes._store is projects.store
     assert with_half.after_cut is not no_after_cut
-    assert side(engine()).passes is None and side(None).passes is None and side(None).after_cut is no_after_cut
+    # No type has a half of the fold: the pass is there, since a shipped policy names it, and asks nothing. The stores are bare
+    # objects, so a read of either would raise; a pass that asks nothing is not told to write.
+    [idle] = side(engine()).passes._passes
+    project = SimpleNamespace(template="learning", slug="toy-project", session=None)
+    assert type(idle) is TalkPass and await idle.requests("u1", project, None) == ()
+    assert side(None).passes is None and side(None).after_cut is no_after_cut
