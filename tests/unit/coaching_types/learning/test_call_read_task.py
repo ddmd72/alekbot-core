@@ -35,7 +35,7 @@ TITLE = "NOT FOLLOWED IN THE LAST CALL"
 NOBODY = "of the other answers it is not said that all were followed"
 
 
-async def _world(kit_db, *answers, results=(), play=None, on=True, course=True, reader=True, active=True, archived=None):
+async def _world(kit_db, *answers, results=(), play=None, course=True, reader=True, active=True, archived=None):
     """A course with a lesson held in the chat and its call sent. `answers`: of the reader in turn, marks or an error."""
     world = await LessonWorld(kit_db).begin()
     text = with_sheet(render_call_text_file("Toy call", EVENING, 60, "", [CallTextEntry(*said) for said in TALK]),
@@ -73,7 +73,7 @@ async def _world(kit_db, *answers, results=(), play=None, on=True, course=True, 
     dispatch, runs = TaskDispatchService(queue), Runs(world, play or nothing, results)
     parts = dict(users=SimpleNamespace(get_user=get_user), projects=SimpleNamespace(get_project=get_project), workspace=store,
                  course_cutoff=cutoff, call_record=record, clock=world.clock)
-    task = CallReadTask(**parts, reads=CallReads(ask if reader else None, language, lambda: on),
+    task = CallReadTask(**parts, reads=CallReads(ask if reader else None, language),
                         queue_review=partial(queue_review, dispatch, 1800), queue_read=partial(queue_call_read, dispatch))
     review = TutorCallReviewTask(**parts, notification_service=runs, ensure_agents=ready,
                                  again=partial(queue_review_again, dispatch, 1800))
@@ -216,7 +216,7 @@ async def test_a_review_that_was_queued_after_all_takes_the_mark_away(kit_db):
     assert marks == ["given_up", "read"] and "was not read to its end" not in (await w.course.turn()).note
 
 
-@pytest.mark.parametrize("missing", [{"on": False}, {"course": False}, {"reader": False}])
+@pytest.mark.parametrize("missing", [{"course": False}, {"reader": False}])
 async def test_where_nothing_reads_calls_the_review_alone_is_queued_as_before(kit_db, missing):
     w = await _world(kit_db, **missing)
     assert await w.read() == ({"status": "not_read"}, 200)

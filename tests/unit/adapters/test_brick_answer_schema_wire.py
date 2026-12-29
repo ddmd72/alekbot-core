@@ -1,4 +1,4 @@
-"""Wire test of the talk reader's response schema (docs/how_to/ADAPTER_WIRE_TESTING.md): the reading runs on the
+"""Wire test of the response schema of the bricks (docs/how_to/ADAPTER_WIRE_TESTING.md): the reading of a call runs on the
 project's own provider, so the schema must reach each SDK boundary that provider can be. OpenAI and Grok get it as
 `text.format` json_schema, Claude as a strict-shaped `output_config.format` that keeps every enum, Gemini unchanged as
 `response_json_schema`."""
@@ -10,7 +10,7 @@ from src.adapters.claude_adapter import ClaudeAdapter
 from src.adapters.gemini_adapter import GeminiAdapter
 from src.adapters.grok_adapter import GrokAdapter
 from src.adapters.openai_adapter import OpenAIAdapter
-from src.agents.coaching_talk_reader_agent import RESPONSE_SCHEMA
+from src.domain.coaching_types.learning.brick_answer import RESPONSE_SCHEMA
 from src.ports.llm_port import LLMRequest, Message, MessagePart
 from tests.contracts.adapter_contracts import DICT_SCHEMA_IS_SENT_AS_JSON_SCHEMA
 

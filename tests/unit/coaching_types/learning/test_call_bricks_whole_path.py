@@ -99,7 +99,7 @@ class Calls:
         parts = dict(users=SimpleNamespace(get_user=course._user), projects=host.projects, workspace=self.files, course_cutoff=cutoff,
                      call_record=self.record, clock=clock)
         self.read_task = CallReadTask(
-            **parts, reads=CallReads(self._ask, self._language, lambda: True, self.bricks),
+            **parts, reads=CallReads(self._ask, self._language, self.bricks),
             queue_review=partial(queue_review, dispatch, 1800), queue_read=partial(queue_call_read, dispatch))
         self.review_task = TutorCallReviewTask(**{**parts, "users": SimpleNamespace(get_user=self._reviewed_user)},
                                                notification_service=self.runs, ensure_agents=self._language, recount=self.bricks.recount)

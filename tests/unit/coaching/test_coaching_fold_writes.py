@@ -323,7 +323,7 @@ async def test_places_that_cannot_be_found_out_leave_the_block_as_it_is(world, c
 
 
 def _registry(writes_at_fold):
-    return CoachingRegistry.build([TypeRegistration(replace(toy.descriptor(), writes_at_fold=writes_at_fold),
+    return CoachingRegistry.build([TypeRegistration(toy.descriptor(), writes_records=writes_at_fold,
                                                     assets=TypeAssets(toy.SKILLS, toy.TEXTS))])
 
 
