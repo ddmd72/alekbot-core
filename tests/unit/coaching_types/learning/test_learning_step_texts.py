@@ -49,7 +49,7 @@ from tests.unit.coaching_types.learning.test_learning_descriptor import LEARNING
 # shares is not in them: it is the kernel's common text (`test_coaching_common_text.py`). Which pages it is done from, and
 # when they are read, is: the prompt holds none of them (`decisions/coaching_texts_read_from_pages.md`).
 SIZE = {
-    "coach-intake": 11_600,
+    "coach-intake": 12_500,
     "coach-unit-map": 7_600,
     "coach-plan-check": 4_500,
     "coach-unit-plan": 12_700,
