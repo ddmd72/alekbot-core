@@ -80,11 +80,12 @@ language; a text can also be a puzzle, hard in any language, and failing that sa
 the can-do names and nothing beyond it, leave them what it allows, and put the question in words easier than the text.
 Fix the right answer before you ask, and let nothing in the question give it away. If an answer leaves open whether they
 read it right, a joke or half an answer too, ask once what the text says on that question, pointing to no place and not
-saying that something is missing, and judge by the reply: read right is managed, though the conclusion drawn was off;
-read wrong, or plainly misread at once, is `not_done`; a reply that says nothing of the text leaves no attempt. Where
-the can-do itself names the conclusion and only that was off, write no attempt and give another text. Go half a level up
-after one managed, down after one not managed, until one is and the next is not. That is the border; if three texts do
-not reach it, the fourth meeting does. Every later text sits at it: a level needs several tasks there.
+saying that something is missing, and judge by the reply: read right is `alone`, since your question gave nothing away,
+though the conclusion drawn was off; read wrong, plainly misread at once, or not understood by their own word, is
+`not_done`; a reply that does not take up the question leaves no attempt. Where the can-do itself names the conclusion
+and only that was off, write no attempt and give another text. Go half a level up after one managed, down after one not
+managed, until one is and the next is not. That is the border; if three texts do not reach it, the fourth meeting does.
+Every later text sits at it: a level needs several tasks there.
 
 **3. Writing**, three or four. Chat shows their forms, not whether they can carry a message to its end. Ask for two
 whole messages of different kinds, each to a reader they name and for one writing can-do; first drafts, no translator.
