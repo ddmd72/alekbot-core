@@ -835,6 +835,11 @@ ladder and in `word_leech.py`.
   The intake also ends with what they did, counted since it began: `READING_TASKS`, `WRITING_TASKS` and `CALLS_READ`. A skill short
   of its count is closed by its `learning:level` written on a later day than the last task of any skill: a level where any evidence of the
   skill is on record since the intake began (a sample or a verdict too, which are not counted), `not_shown` always. A beginner ends by the same rule.
+- **A reading task of the intake asks for the language, not for a puzzle.** `coach-intake`, meeting 2: the question asks for what the
+  can-do names and nothing beyond it, since a decision or advice asked on top can be missed by a good reader. An answer that leaves
+  the reading open is asked about once, with no pointer, and the reply is judged; a missed conclusion after a right reading is
+  `not_done` in no case. Counting the reply, and not dropping the attempt, keeps the level from drifting up: dropped failures
+  would leave only the successes. This is a judgement of the tutor, held by the text alone; code counts what is recorded.
 - **What the intake's tasks add up to is counted** (`level_count.py`, the section `learning:level_count`): of reading and of writing the
   half-level the unaided attempts at can-dos since the intake began (`Facts.epoch_began`) give, or why they give none, and how many were managed
   at each half-level. The rule is that of `coach-intake`, "The level"; a test holds the two together. One condition is added and said in
