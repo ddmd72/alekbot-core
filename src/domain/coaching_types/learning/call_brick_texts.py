@@ -92,7 +92,12 @@ Quote only this call's words, and give an entry only for bricks that this call's
 
 Before you answer, go through the list once more against the call. Each brick their words use plainly gets its entry, the first-level ones \
 above all, since one you pass over may be tested on somebody who has long had it. And no corner you name as missing may stand somewhere \
-in the call.
+in the call. Then go back over what you have written, one entry at a time, since a mark without ground does more harm than one left out: \
+it stays on record, and a later right answer beside it can close a point the learner was never taught. For each entry ask what in its \
+quote is this brick's own form, and whether the learner built it there. A set phrase known as a whole shows the phrase and not the \
+grammar inside it, unless they changed a word in it to fit what they meant; a sentence that merely does not go against a brick shows \
+nothing of it; and a mistake that another brick's wording names, on your list or not, is no mark for this one. An entry with nothing of \
+its own left goes.
 
 Your answer is read by code, which finds each quote in the answer it names and stores the mark with it; a quote that is not there word \
 for word is thrown away. Answer with one JSON object, {{"bricks": [...]}}, with one entry for each brick the learner's words say \

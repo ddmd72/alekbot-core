@@ -31,6 +31,9 @@ review are kept, so a call by itself fills no mark of speaking, and the next one
 - **After a lesson's call** the labels in speaking that exist are counted anew from the verdicts of its review. A review names no corners, so it
   makes no label and never a whole one.
 - **The instruction ships with the code** (`call_brick_texts.py`), as the one for the marks does: it changes together with the parser.
+- **The reader goes over its own entries last (2026-12-31).** For each it asks which form in the quote is the brick's own; without one the
+  entry goes. A reading is one of several over parts of the list, so each part judges alone, and one mistake under bricks of two parts may
+  still come twice.
 
 ## Alternatives
 
