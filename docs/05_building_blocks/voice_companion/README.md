@@ -187,7 +187,9 @@ heard up to the cut.
 **Listening without the text.** A button under the text of a call hides it and brings it back, on the tutor's and on the
 interpreter's page. It is the learner's own switch, so that something can be heard and not read. Whatever is said meanwhile
 stands in its place when the text is back, and copying and saving always have all of it. In a tutor call the page tells
-the relay, and Lelik knows it without saying anything to it. In a lesson he may ask the learner to put the text away before a passage
+the relay, and Lelik knows it without saying anything to it. A call that
+measures what the learner can do, or that has a passage for the ear, opens with the text already hidden: the button shows it. In
+a lesson he may ask the learner to put the text away before a passage
 for the ear, and they are free to refuse. The call's record says where the text was away, so the review can tell what was
 understood by ear from what may have been read. Nothing else depends on it
 ([decision](../../04_solution_strategy/decisions/call_text_put_away.md)).

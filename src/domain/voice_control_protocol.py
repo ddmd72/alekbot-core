@@ -26,7 +26,8 @@ switch on, so a client cannot make Lelik believe in a setting that is off, and a
 
 The `text_view` feature (VOICE_CALL_LIVE_TEXT_RFC §4.13, tutor calls) tells the relay whether the call's text is on the
 learner's screen: `text_view {away}`, sent after every `welcome` that offers it and at each press of the page's button.
-The page is the one that knows, so nothing answers it and `welcome` carries no state of it. The first one also says that
+The page is the one that knows, so nothing answers it. When the call's ticket carries `TEXT_AWAY_AT_START_FIELD`, `welcome`
+says `text_away: true`: the call opens with its text put away, which the page does once, at the call's first `welcome`. The first one also says that
 this page has the button: a page or app without it sends none, and Lelik is told of none.
 """
 import hashlib
@@ -74,6 +75,9 @@ GEO_REASON_NOT_READY = "not_ready"
 GEO_START = "geo_start"
 # The call ticket's field that orders the relay to offer `FEATURE_GEO_START`.
 LOCATION_AT_START_FIELD = "location_at_start"
+# On the ticket: the call opens with its text off the screen; `welcome` tells the page under WELCOME_TEXT_AWAY.
+TEXT_AWAY_AT_START_FIELD = "text_away_at_start"
+WELCOME_TEXT_AWAY = "text_away"
 
 # Whether the call's text is on the learner's screen (VOICE_CALL_LIVE_TEXT_RFC §4.13): `text_view {away}`.
 TEXT_VIEW = "text_view"

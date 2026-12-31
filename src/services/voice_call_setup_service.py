@@ -18,7 +18,7 @@ from src.domain.coaching_hooks import Feed, FeedHook, no_feed
 from src.domain.project import Project
 from src.domain.secret_digest import fingerprint
 from src.domain.voice_call_pace import PACE_CONFIG_FIELD, PACE_REMEMBERED_FIELD
-from src.domain.voice_control_protocol import LOCATION_AT_START_FIELD
+from src.domain.voice_control_protocol import LOCATION_AT_START_FIELD, TEXT_AWAY_AT_START_FIELD
 from src.domain.voice_course import CALL_PROJECT_FIELD, VoiceCourseUnavailable
 from src.domain.voice_language_pair import INTERPRETER_LANGUAGES_FIELD
 from src.domain.voice_mode import UnsupportedVoiceMode, VoiceMode
@@ -214,6 +214,8 @@ class VoiceCallSetupService:
                 control[CALL_PROJECT_FIELD] = kind_record[CALL_PROJECT_FIELD] = fed_from.slug
                 session = {**session, "instructions": f"{session['instructions']}\n\n{feed.block}"}
                 kind_record.update(feed.opening)
+                if feed.text_away:
+                    control[TEXT_AWAY_AT_START_FIELD] = True
                 if feed.tools:
                     # A call-local tool and its data travel together (COACHING_PLATFORM_RFC §6.6): the relay declares
                     # each from this key and answers it from its data, so a call declares a tool exactly when it

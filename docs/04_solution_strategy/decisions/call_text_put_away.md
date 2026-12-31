@@ -19,6 +19,8 @@ nothing of the learner's ear, and nobody could tell afterwards which it had been
   place in the text, so nothing is lost on the screen, in "Copy text" or in the files.
 - **The page tells the relay the state as a plain fact.** Lelik is told by a silent note, and the call's file gets a line where
   the text went away or came back. Code decides nothing by it, refuses nothing and reminds of nothing.
+- **A call for the ear opens with the text away (2026-12-31):** one that measures, or a lesson's call whose sheet has a passage
+  to be understood by ear. The button brings the text back, and Lelik says nothing of it. Every other call opens with it shown.
 - **Lelik may ask for it before something meant for the ear**, and says why in his own way. The learner may refuse, or keep the
   text away for the whole call.
 - **The review says "understood by ear" only where the text was away** from before the passage until the answer. Otherwise it
@@ -26,10 +28,13 @@ nothing of the learner's ear, and nobody could tell afterwards which it had been
 - **Every page with live text has the button; only a tutor call tells the relay.** An interpreter has nothing to do with the
   fact, and a note before a translation could be taken for something to translate.
 
-The owner decided on 2026-12-27 that there is such a button, that the state is a fact and no rule, and that the learner is free.
+The owner decided on 2026-12-27 that there is such a button, that the state is a fact and no rule, and that the learner is free;
+on 2026-12-31 that a call for the ear opens with the text away, since a press is easy to forget.
 
 ## Alternatives
 
+- **Lelik reminds the learner at the start.** A press gives him no turn to speak, so both could wait in silence, and it costs the
+  learner a press at every such call.
 - **Hiding the passage by code** (RFC §4.12, built and never switched on): code has to know the passage, match words to it and
   find its end, and it takes the choice from the learner. It was removed on 2026-12-27, once the button was there.
 - **The words of the state in each reported turn.** A main service that does not know a field of a turn refuses the whole

@@ -565,7 +565,7 @@ def learning_feed(tutor_calls: Optional[TutorCallService]) -> FeedHook:
         if tutor is None:
             return None
         return Feed(block=tutor.block, opening={OPENING_FIELD: tutor.opening.to_record()}, pace=tutor.pace,
-                    tools=tutor.course_tools)
+                    tools=tutor.course_tools, text_away=tutor.text_away)
 
     return feed
 

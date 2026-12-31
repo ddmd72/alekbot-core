@@ -317,7 +317,8 @@ that, and leaves the choice with them (`decisions/call_text_put_away.md`).
 
 `decisions/call_text_put_away.md`. A button under the text panel hides the text and shows it again, on both mode pages, so
 that listening can be practised without reading. The page keeps applying frames while the text is hidden: the words come
-back in their places, and copying and saving never miss them. A call starts with the text shown. A lost connection and the
+back in their places, and copying and saving never miss them. A call starts with the text
+shown, unless it is one for the ear (below). A lost connection and the
 end of the call leave it as the learner has it.
 
 **The wire.** A tutor call offers the feature `text_view` in `welcome`; its one frame goes page → relay:
@@ -327,9 +328,15 @@ end of the call leave it as the learner has it.
 ```
 
 The page sends its state after every `welcome` that offers the feature, the first one included, and at each press. The page
-is the one that knows, so nothing answers the frame and `welcome` carries no state. A repeat changes nothing; a frame
+is the one that knows, so nothing answers the frame. A repeat changes nothing; a frame
 without a boolean `away` is ignored. An interpreter call does not offer it: nothing there depends on it, and a note before a
 translation could be taken for something to translate. Where it is not offered the button works on the page alone.
+
+**A call that opens with the text away (delta 2026-12-31).** A course's call that measures, and one whose sheet has a passage for
+the ear (`opens_with_text_away`, `tutor_call_block.py`): the ticket carries `text_away_at_start`, and the relay's `welcome`
+says `text_away: true`. The page does it once, at the first `welcome` of the call and only when the learner has not pressed the
+button yet, and then tells its state as always. An older page or app does not know the field: the text is shown, and Lelik
+hears so by the note, or hears of no button.
 
 **What Lelik is told.** Notes of the kind `geo` uses (`_mid_call_note`): an item in the conversation, with no reply asked for
 and none cut. The first frame also says that this page has the button, and the note says so; without it Lelik never speaks of
@@ -350,7 +357,7 @@ would be before an earlier one's stands right after it (`call_text_file.py`), so
 left. The marks go in the end report as `text_view`, beside `turns` and never inside a turn, since an older main service
 refuses a turn with a field it does not know. They are kept with the call (`LessonCall`), and the call's file gets a line of
 its own at each place, beginning `[Call page:`; a reply that begins so is escaped, so nobody can say one. The copy posted in the
-learner's channel goes without these lines. A call gone on with after it broke off starts with its text shown.
+learner's channel goes without these lines. A call gone on with after it broke off starts anew: shown, or away as above.
 
 ## 5. Cost and load
 

@@ -286,3 +286,19 @@ async def test_only_a_tutor_call_asks_for_the_course_of_a_call_that_names_none(m
                                     feed=feed, bound_project=reader("garden-shed"), course_of_call=reader("only-course"))
     await service.prepare("t1", "u1", "a1", "web", mode)
     assert reads == [asked] and fed == [(asked, mode.value)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("away", [True, False])
+async def test_the_ticket_says_that_the_text_starts_away_only_when_the_type_says_so(away):
+    from src.composition.coaching_setup import learning_feed
+    from src.services.coaching_types.learning.tutor_call_service import TutorCallContext
+
+    class _Tutor:
+        async def call_context(self, project):
+            return TutorCallContext(project.slug, "b", text_away=away)
+    store = MemoryStore()
+    service = VoiceCallSetupService(store, AsyncMock(), AsyncMock(return_value=_ModeAgent()), digest_key=b"k" * 32,
+                                    feed=learning_feed(_Tutor()), bound_project=await _bound_world("vokabeln"))
+    await service.prepare("t1", "u1", "a1", "web", VoiceMode.TUTOR)
+    assert store.data[ticket_key("t1")].get("text_away_at_start") is (True if away else None)

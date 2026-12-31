@@ -19,7 +19,8 @@ from src.domain.coaching_types.learning.kept_call import CallTask, opened_of, ta
 from src.domain.coaching_types.learning.lesson_sheet import (CallStands, HeldCall, LookFor, OpenedSheet, Sheet, Teach,
                                                              sheet_block, sheet_text)
 from src.domain.coaching_types.learning.tutor_call_block import (COURSE_BLOCK_FRAMING, COURSE_MEASURE_FRAMING,
-                                                                 TUTOR_BLOCK_NAME, MustSayWord, render_course_block)
+                                                                 TUTOR_BLOCK_NAME, MustSayWord, opens_with_text_away,
+                                                                 render_course_block)
 from src.domain.coaching_types.learning.tutor_call_review_texts import (MUST_SAY_HEADING, CallKind,
                                                                         course_event_header, event_header)
 from src.domain.coaching_types.learning.tutor_lesson_opening import OPENING_FIELD, LessonOpening
@@ -324,3 +325,13 @@ def test_the_review_of_a_project_that_is_no_course_is_told_the_same_of_those_lin
     parts = [header[header.index(said[0]):header.index(said[1])]
              for header in (event_header("toy.md"), course_event_header("toy.md"))]
     assert parts[0] == parts[1] and CALL_PAGE_LINE.strip() in parts[0]
+
+
+@pytest.mark.parametrize("sheet, measure, away", [
+    (None, None, False), (BARE, None, False), (SHEET, None, True), (CHECK, None, True),
+    (None, Measure.INTAKE, True), (None, Measure.UNIT, True)],
+    ids=["free-talk", "a-lesson", "a-passage-by-ear", "a-check", "the-intake", "a-units-measure"])
+def test_a_call_for_the_ear_opens_with_its_text_away_and_only_its_block_says_so(sheet, measure, away):
+    assert opens_with_text_away(sheet, measure) is away
+    block = render_course_block({}, "", "Toy task", sheet=sheet, measure=measure)
+    assert ("This call opens with the text of what you say put away" in block) is away
