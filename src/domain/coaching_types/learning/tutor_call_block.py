@@ -31,6 +31,7 @@ Public interface:
     TUTOR_BLOCK_NAME
     COURSE_WISHES_MAX                               characters of a course's how_to_talk
     MustSayWord(record_id, word, meaning)
+    opens_with_text_away(sheet, measure) -> bool    whether the call starts with its text off the screen
     render_course_block(profile, mode, task="", *, sheet=None, measure=None, talk=None, repeat=False) -> str
 """
 from __future__ import annotations
@@ -129,6 +130,12 @@ _TEXT_AWAY = (
     "only confirms their word and gives you no turn either. When they have answered or acted on it, they may bring the text back. The button is theirs: if they would rather go on with the text there, say the thing all the same "
     "and ask no more, and if they keep it away for the whole call, let them. What you have said before their own try is said, "
     "whether they could read it or not.")
+_OPENS_AWAY = (
+    "This call opens with the text of what you say put away from the learner's screen, where their page can do that, since in this "
+    "call they are to follow you by ear and not by reading. They know this and bring the text back with a button of their own whenever they "
+    "want it, so say nothing of the text or of the button of your own accord, at the start least of all. While it is away there is "
+    "nothing to ask them for. What follows about asking them to put the text away is for when a "
+    "note has told you that it is on their screen.")
 _LOOK_TOGETHER = "With the text back, you can look together at what they did not catch."      # help, so never in a measure
 _SHEET_SENT = (
     "Their lesson counts once the call is sent and what it is for came up in it; until then it waits and nothing is lost. Whether it "
@@ -161,6 +168,11 @@ def _whole(text: str, cap: int = _VALUE_MAX) -> str:
     return json.dumps(cut_at_word(" ".join(str(text).split()), cap), ensure_ascii=False)
 
 
+def opens_with_text_away(sheet: Optional["Sheet"], measure: Optional[Measure]) -> bool:
+    """Whether a call opens with its text put away: one that measures, or whose sheet has something to be understood by ear."""
+    return measure is not None or sheet is not None and (sheet.measure is not None or bool(sheet.by_ear))
+
+
 def _framing(sheet: Optional["Sheet"], measure: Optional[Measure], repeat: bool) -> str:
     said: List[str] = [(COURSE_MEASURE_FRAMING if measure else COURSE_BLOCK_FRAMING)]
     if measure is Measure.INTAKE:       # of a lesson's or a unit's call they were told in the chat what they come for
@@ -169,7 +181,7 @@ def _framing(sheet: Optional["Sheet"], measure: Optional[Measure], repeat: bool)
         said += [_SHEET, *([_TEACH] if sheet.teach else []), *([_BY_EAR] if sheet.by_ear else []), _SHEET_SENT]
     elif measure is None:
         said.append(_NO_SHEET)
-    said += [_TEXT_AWAY, *([] if measure else [_LOOK_TOGETHER])]
+    said += [*([_OPENS_AWAY] if opens_with_text_away(sheet, measure) else []), _TEXT_AWAY, *([] if measure else [_LOOK_TOGETHER])]
     return " ".join([*said, *([_REPEAT] if repeat else [])])
 
 

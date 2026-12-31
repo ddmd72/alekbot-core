@@ -70,8 +70,8 @@ word that merely did not come up is no such corner, nor is one they tried and mi
 is left, the brick is whole.
 For a brick marked `wrong` or `doubtful` all this says nothing, so give `part` and an empty `missing`.
 
-What was only repeated. Lelik's lines, the ones that begin with TUTOR, stand on the learner's screen while they talk, so what stands \
-in any earlier one may have been read off or said after him. Earlier that day the learner may have written with the coach of the \
+What was only repeated. Lelik's lines, the ones that begin with TUTOR, stand on the learner's screen while they talk, unless that text \
+is put away, so what stands in any earlier one may have been read off or said after him. Earlier that day the learner may have written with the coach of the \
 course, or had another call with Lelik: where that stands above the call, a form that the coach wrote or Lelik said there, least of \
 all one just put right, is not theirs an hour later. `copied` is about the form at issue, the one the brick is about, and not about \
 the sentence: it is true when the learner had this very form or wording from Lelik or the coach before; it is false when they had to \

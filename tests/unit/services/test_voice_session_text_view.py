@@ -298,3 +298,24 @@ async def test_the_lines_of_the_file_come_in_the_order_of_the_presses(steps):
     await call.end()
     told = [_TOLD[line] for line in call.file_lines() if line.startswith(CALL_PAGE_LINE)]
     assert told == [step == "away" for step in steps.split() if step in ("away", "back")]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode, extra, said", [
+    ("tutor", {"text_away_at_start": True}, True), ("tutor", {}, None), ("interpreter", {"text_away_at_start": True}, None)])
+async def test_the_welcome_opens_with_the_text_away_only_in_a_tutor_call_whose_ticket_says_so(mode, extra, said):
+    call = await _Call(mode, extra=extra).start()
+    await call.end()
+    assert call.page.frames()[0].get("text_away") is said
+
+
+@pytest.mark.asyncio
+async def test_a_text_away_from_the_start_stands_above_the_first_line_of_the_calls_file():
+    call = await _TextCall().start()
+    await call.view(True)
+    await call.reply("Toy greeting", "a1")
+    await call.reply("Toy passage", "a2", asked="Toy ready")
+    await call.end()
+    assert call.file_lines()[0] == mark_line(TextMark(0, False, True))
+    [note] = call.notes()
+    assert "Now the text is put away" in note

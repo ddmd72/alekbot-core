@@ -433,6 +433,8 @@ the project has a programme; before that a call, its file and its review are wha
   written. A file from before may hold a list of phrases
   (`must_say`); it is still read by it.
 - **Whether a passage was heard or read** (`decisions/call_text_put_away.md`): the learner may put the call's text away.
+  A call that measures, and one whose sheet has `by_ear`, opens with it away (`opens_with_text_away`): the page does it at the
+  first `welcome`, and the block tells Lelik to say nothing of it.
   Every block says what the text on the screen does to listening and how Lelik may ask for it, tied to the relay's note that
   this page has the button. The marks of where it went away and came back are kept with the call (`lesson_call.py`,
   `text_view`) and stand in the kept file as lines beginning `[Call page:`, not in the channel's copy. The header of

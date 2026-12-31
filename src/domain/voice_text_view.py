@@ -20,7 +20,7 @@ and never that it was away while it was not. A main service that does not know `
 The marks are kept in the order they were made, and their lines stand in the file in that order: one whose own place would be
 before an earlier one's stands right after that one (`call_text_file`).
 
-A call starts with its text shown, so a call with no marks is one whose text was never put away, or whose page or relay
+A call starts with its text shown, or away from the first line on, which is a mark as any other; so a call with no marks is one whose text was never put away, or whose page or relay
 could not tell. Nothing here decides anything about the call.
 
 Public interface:
@@ -95,7 +95,7 @@ def marks_from_record(raw: Any) -> Tuple[TextMark, ...]:
 
 
 def marks_joined(held: Sequence[TextMark], turns: int, more: Sequence[TextMark]) -> Tuple[TextMark, ...]:
-    """A call dialled again starts with its text shown, whatever the first one ended with. A mark past the first one's last
+    """A call dialled again starts anew, whatever the first one ended with: with its text shown, or away by a mark of its own. A mark past the first one's last
     turn leaves its `words` behind: the turn of that number is now another one, of the call that went on."""
     held = [replace(mark, words=None) if mark.turn >= turns else mark for mark in held]
     shown = (TextMark(turns, False, False),) if held and held[-1].away else ()

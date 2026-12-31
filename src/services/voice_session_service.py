@@ -17,7 +17,7 @@ from src.domain.voice_mcp_servers import VOICE_MCP_SERVERS_FIELD, VOICE_MCP_TOKE
 from src.domain.voice_audio_frame import AudioFrame
 from src.domain.voice_control_protocol import (
     ASK_ARM, ASK_DISARM, FEATURE_ASK, FEATURE_GEO, FEATURE_GEO_START, FEATURE_TEXT, FEATURE_TEXT_VIEW, GEO, GEO_REASON_BAD,
-    GEO_REASON_NOT_READY, GEO_REASON_RATE, GEO_START, LOCATION_AT_START_FIELD, ask_state_frame, command_seq, geo_state_frame, parse_geo_command,
+    GEO_REASON_NOT_READY, GEO_REASON_RATE, GEO_START, LOCATION_AT_START_FIELD, TEXT_AWAY_AT_START_FIELD, WELCOME_TEXT_AWAY, ask_state_frame, command_seq, geo_state_frame, parse_geo_command,
     TEXT_VIEW, parse_text_view,
 )
 from src.domain.call_local_tool import (
@@ -611,6 +611,8 @@ class VoiceSessionService:
                 if config.get("mode") == VoiceMode.TUTOR.value:
                     features.add(FEATURE_TEXT_VIEW)
                 control_link = self._control_hub.open(config["control_token_sha256"], fingerprint(ticket), features)
+                if FEATURE_TEXT_VIEW in features and config.get(TEXT_AWAY_AT_START_FIELD) is True:
+                    control_link.set_state(**{WELCOME_TEXT_AWAY: True})
                 if FEATURE_ASK in features and state.ask is not None:
                     state.ask_link = control_link
                     control_link.set_state(ask=AskState.IDLE.wire)

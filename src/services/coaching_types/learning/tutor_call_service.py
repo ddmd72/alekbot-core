@@ -81,7 +81,7 @@ from ....domain.coaching_types.learning.call_unread import CallMark
 from ....domain.coaching_types.learning.call_word_lists import course_tools
 from ....domain.coaching_types.learning.kept_call import CallTask, with_sheet, with_task
 from ....domain.coaching_types.learning.lesson_sheet import OpenedSheet, sheet_block
-from ....domain.coaching_types.learning.tutor_call_block import render_course_block
+from ....domain.coaching_types.learning.tutor_call_block import opens_with_text_away, render_course_block
 from ....domain.coaching_types.learning.tutor_call_review_texts import TUTOR_CALL_ORIGIN, call_file_path, with_must_say
 from ....domain.coaching_types.learning.tutor_lesson_opening import LessonOpening
 from ....domain.voice_pace import VoicePace
@@ -126,7 +126,7 @@ def _words_named(words: LedgerFile, words_text: str) -> Dict[str, str]:
 @dataclass(frozen=True)
 class TutorCallContext:
     """What a call of a course is given: its block, the sheet or the task it opens with, the three lists the learner can ask
-    for and the pace, as its block says it."""
+    for, the pace, as its block says it, and whether it opens with its text put away."""
 
     slug: str
     block: str
@@ -134,6 +134,7 @@ class TutorCallContext:
     task: Optional[CallTask] = None
     course_tools: Tuple[ServeList, ...] = ()
     pace: Optional[VoicePace] = None
+    text_away: bool = False
 
     @property
     def opening(self) -> LessonOpening:
@@ -276,9 +277,11 @@ class TutorCallService:
         sheet, task = course.sheet.sheet if course.sheet else None, course.task.text if course.task else ""
         if sheet is not None:
             task = sheet_block(sheet, {**course.named, **_words_named(words, words_text)})
-        block = render_course_block(profile, course.mode(mirrored), task, sheet=sheet,
-                                    measure=course.task.measure if course.task else None, talk=way, repeat=course.repeat)
+        measure = course.task.measure if course.task else None
+        block = render_course_block(profile, course.mode(mirrored), task, sheet=sheet, measure=measure, talk=way,
+                                    repeat=course.repeat)
         return TutorCallContext(project.slug, block, sheet=course.sheet, task=course.task, pace=way.pace,
+                                text_away=opens_with_text_away(sheet, measure),
                                 course_tools=course_tools(words, words_text, blocks, blocks_text, today, course))
 
     async def send_call(self, user_id: str, account_id: str, text: str, name: str, title: str,

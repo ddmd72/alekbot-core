@@ -345,13 +345,15 @@ class LifecycleRefusal:
 class Feed:
     """Hook 6's answer, the type's render for a call (RFC §5.7): the block appended to the call's instructions as data,
     the opening's fields kept on the call-kind record for the call's end, the call-local tools the relay answers
-    from the call config (`call_local_tool`), and how fast the voice is to speak (None: the type says nothing of it). The
-    block tells the model the same pace in words."""
+    from the call config (`call_local_tool`), and how fast the voice is to speak (None: the type says nothing of it), and
+    whether the call's text starts off the caller's screen. The block tells the model the same pace, and the same of the
+    text, in words."""
 
     block: str
     opening: Mapping[str, Any] = field(default_factory=dict)
     tools: Tuple[CallLocalTool, ...] = ()
     pace: Optional[VoicePace] = None
+    text_away: bool = False
 
 
 @dataclass(frozen=True)

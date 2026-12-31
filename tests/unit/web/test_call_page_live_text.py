@@ -526,3 +526,31 @@ send(line("l1", "lelik", "append", "Bom dia."));
 def test_every_locale_says_both_states_of_the_text(lang):
     for key in ("text.hide", "text.show", "text.away", "text.away_note"):
         assert f'"{key}":' in dictionary(lang)
+
+
+@needs_node
+def test_a_call_that_opens_with_the_text_away_does_it_once_and_the_button_shows_it():
+    out = _run(_VIEW + """
+const welcome = () => send({ type: "welcome", v: 1, features: ["geo", "text", "text_view"], text_away: true });
+welcome();
+send(line("l1", "lelik", "append", "Tem um quarto?"));
+const opened = [viewBtn().textContent, wrapAway()];
+viewBtn().click();
+send(null);
+welcome();
+""" + _out(opened="opened", after="[viewBtn().textContent, wrapAway()]", sent="sent"))
+    assert out["opened"] == ["text.show", True] and out["after"] == ["text.hide", False]
+    assert [frame["away"] for frame in out["sent"]] == [True, False, False]
+
+
+@needs_node
+def test_a_call_after_one_that_opened_with_the_text_away_starts_with_it_shown():
+    out = _run(_VIEW + """
+const welcome = (more) => send({ type: "welcome", v: 1, features: ["text", "text_view"], ...more });
+welcome({ text_away: true });
+send({ type: "bye", reason: "call_ended" });
+resetLiveText();
+showLiveText();
+welcome({});
+""" + _out(sent="sent"))
+    assert [frame["away"] for frame in out["sent"]] == [True, False]
